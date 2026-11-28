@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>יומן טעינה</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--text:#141a22;--muted:#5d6675;--line:#e2e6ec;--accent:#0f766e;--accent-ink:#fff;--warn:#92400e;--warn-bg:#fef3c7;--busy:#c2410c;--busy-bg:#fff1e6;--free:#15803d;--free-bg:#e7f8ee;--danger:#b91c1c}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1115;--card:#181c22;--text:#e8ebf0;--muted:#9aa3b2;--line:#2a3039;--accent:#2dd4bf;--accent-ink:#04201c;--warn:#fcd34d;--warn-bg:#33270a;--busy:#fb923c;--busy-bg:#33190a;--free:#4ade80;--free-bg:#0d2617;--danger:#f87171}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Roboto,Arial,sans-serif;font-size:16px;line-height:1.45}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+a{color:var(--accent)}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+.top h1{font-size:19px;margin:0}
+.badge{border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap}
+.badge.ok{color:var(--free)}.badge.err{color:var(--danger)}.badge.pend{color:var(--warn)}
+main{max-width:560px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.card-title{font-weight:600;margin-bottom:10px}
+.status{border-width:2px}
+.status.busy{background:var(--busy-bg);border-color:var(--busy)}
+.status.free{background:var(--free-bg);border-color:var(--free)}
+.st-label{display:flex;align-items:center;gap:8px;font-weight:700;font-size:20px}
+.status.busy .st-label{color:var(--busy)}.status.free .st-label{color:var(--free)}
+.dot{width:12px;height:12px;border-radius:50%;background:currentColor;display:inline-block}
+.status.busy .dot{animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.st-main{margin-top:6px;font-size:17px}
+.st-sub{margin-top:4px;color:var(--muted);font-size:14px}
+.btn{display:block;width:100%;padding:15px;border-radius:12px;border:0;background:var(--accent);color:var(--accent-ink);font-size:17px;font-weight:600;cursor:pointer;font-family:inherit}
+.btn+.btn{margin-top:10px}
+.btn.secondary{background:transparent;color:var(--accent);border:1.5px solid var(--accent)}
+.btn.danger{background:transparent;color:var(--danger);border:1.5px solid var(--danger)}
+.btn.small{display:inline-block;width:auto;padding:9px 14px;font-size:15px;margin:0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>.btn{flex:1;margin-top:0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stats b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.stats span{font-size:13px;color:var(--muted)}
+.note{border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:14px;background:var(--card);border:1px solid var(--line)}
+.note.warn{background:var(--warn-bg);border-color:transparent;color:var(--warn)}
+.muted{color:var(--muted);font-size:14px}
+.num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+.tabs{position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 0 10px;background:none;border:0;color:var(--muted);font-size:12px;font-family:inherit;cursor:pointer}
+.tabs button svg{width:24px;height:24px}
+.tabs button.on{color:var(--accent);font-weight:600}
+label{display:block;font-size:14px;color:var(--muted);margin:14px 0 6px}
+input,select,textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font-size:17px;font-family:inherit}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0}
+input.big{font-size:30px;text-align:center;letter-spacing:1px;direction:ltr;font-variant-numeric:tabular-nums}
+input[type=datetime-local],input[type=date]{direction:ltr;text-align:right}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.grid3 label{margin-top:8px}
+dialog{border:0;border-radius:16px;padding:0;width:min(520px,calc(100% - 24px));max-height:calc(100% - 24px);background:var(--card);color:var(--text)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+.dlg{padding:18px}
+.dlg h2{margin:0 0 4px;font-size:20px}
+.info{margin-top:14px;padding:12px;border-radius:10px;background:var(--bg);font-size:15px}
+.info.warn{background:var(--warn-bg);color:var(--warn)}
+.err{color:var(--danger);font-size:14px;margin-top:10px;min-height:1em}
+.photo-btn{display:flex;align-items:center;gap:10px;margin-top:8px}
+.photo-btn img{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.list{list-style:none;margin:0;padding:0}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.item:last-child{border-bottom:0}
+.item .l{min-width:0}
+.item .t{font-weight:600}
+.item .s{font-size:13px;color:var(--muted)}
+.item .r{text-align:left;white-space:nowrap}
+.gap{font-size:13px;color:var(--muted);padding:6px 0;border-bottom:1px dashed var(--line)}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;background:var(--busy-bg);color:var(--busy);margin-inline-start:6px}
+.tag.paid{background:var(--free-bg);color:var(--free)}
+.month-h{display:flex;justify-content:space-between;font-weight:600;margin:18px 4px 6px}
+pre.msg{white-space:pre-wrap;font-family:inherit;background:var(--bg);border-radius:10px;padding:12px;margin:10px 0;font-size:14px}
+table.rates{width:100%;border-collapse:collapse;font-size:14px}
+table.rates td,table.rates th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:right}
+table.rates th{color:var(--muted);font-weight:500}
+.toast{position:fixed;bottom:calc(86px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>יומן טעינה</h1>
+  <button id="badge" class="badge" type="button">…</button>
+</header>
+<main>
+  <section id="view-home"></section>
+  <section id="view-history" hidden></section>
+  <section id="view-summary" hidden></section>
+  <section id="view-settings" hidden></section>
+</main>
+<nav class="tabs">
+  <button data-view="home" class="on" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>טעינה</button>
+  <button data-view="history" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>היסטוריה</button>
+  <button data-view="summary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>סיכום</button>
+  <button data-view="settings" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>הגדרות</button>
+</nav>
+<dialog id="dlg"></dialog>
+<div id="toast" class="toast"></div>
+
+<script>
+'use strict';
+const VERSION = '1.0.0';
+const $ = s => document.querySelector(s);
+const LS = 'evlog:';
+const DEFAULT_RATE = { id: 'rate-default', type: 'rate', from: '2000-01-01', base: 0.67, feePct: 1.5, vatPct: 18, updatedAt: 1 };
+const state = { records: {}, meta: {}, view: 'home', summaryMonth: null };
+
+/* ---------- storage ---------- */
+function load() {
+  try {
+    state.records = JSON.parse(localStorage.getItem(LS + 'records') || '{}');
+    state.meta = JSON.parse(localStorage.getItem(LS + 'meta') || '{}');
+  } catch (e) { state.records = {}; state.meta = {}; }
+  if (!Object.values(state.records).some(r => r.type === 'rate')) state.records[DEFAULT_RATE.id] = { ...DEFAULT_RATE };
+}
+function save() {
+  try {
+    localStorage.setItem(LS + 'records', JSON.stringify(state.records));
+    localStorage.setItem(LS + 'meta', JSON.stringify(state.meta));
+  } catch (e) { toast('שגיאה בשמירה בטלפון'); }
+}
+function put(rec) {
+  rec.updatedAt = Date.now();
+  rec.dirty = true;
+  state.records[rec.id] = rec;
+  save(); render(); scheduleSync();
+}
+function saveMeta(patch) { Object.assign(state.meta, patch); save(); }
+
+const idb = {
+  _db: null,
+  open() {
+    return this._db || (this._db = new Promise((res, rej) => {
+      const r = indexedDB.open('evlog', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('photos', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    }));
+  },
+  async tx(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('photos', mode);
+      const req = fn(t.objectStore('photos'));
+      t.oncomplete = () => res(req && req.result);
+      t.onerror = () => rej(t.error);
+    });
+  },
+  put(p) { return this.tx('readwrite', s => s.put(p)); },
+  get(id) { return this.tx('readonly', s => s.get(id)); },
+  all() { return this.tx('readonly', s => s.getAll()); }
+};
+
+/* ---------- helpers ---------- */
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const r2 = n => Math.round(n * 100) / 100;
+const parseNum = v => { const n = parseFloat(String(v).replace(/,/g, '.').replace(/[^\d.\-]/g, '')); return isFinite(n) ? n : null; };
+const fmtNum = n => n == null ? '' : Number(n).toLocaleString('he-IL', { maximumFractionDigits: 2 });
+const fmtKwh = n => Number(n || 0).toLocaleString('he-IL', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const fmtILS = n => '₪' + Number(n || 0).toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtDT = ts => new Date(ts).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtD = ts => new Date(ts).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit' });
+const fmtTime = ts => new Date(ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+const pad = n => String(n).padStart(2, '0');
+const dayStr = ts => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const monthKey = ts => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+const monthName = k => { const [y, m] = k.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('he-IL', { month: 'long', year: 'numeric' }); };
+const toLocalInput = ts => { const d = new Date(ts); return `${dayStr(ts)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+function ago(ts) {
+  const m = Math.max(0, Math.round((Date.now() - ts) / 60000));
+  if (m < 1) return 'עכשיו';
+  if (m < 60) return `לפני ${m} דק׳`;
+  const h = Math.floor(m / 60), mm = m % 60;
+  if (h < 24) return `לפני ${h} שע׳${mm ? ` ו-${mm} דק׳` : ''}`;
+  return `לפני ${Math.floor(h / 24)} ימים`;
+}
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), 2400); }
+
+/* ---------- domain ---------- */
+const priceOf = r => r.base * (1 + (r.feePct / 100) * (1 + r.vatPct / 100));
+const rates = () => Object.values(state.records).filter(r => r.type === 'rate' && !r.deleted).sort((a, b) => a.from < b.from ? 1 : -1);
+function rateFor(ts) {
+  const d = dayStr(ts);
+  const r = rates().find(x => x.from <= d) || DEFAULT_RATE;
+  return { base: r.base, feePct: r.feePct, vatPct: r.vatPct, price: priceOf(r) };
+}
+const sessions = () => Object.values(state.records).filter(r => r.type === 'session' && !r.deleted).sort((a, b) => a.startAt - b.startAt);
+const openSession = () => sessions().filter(s => s.endAt == null).pop() || null;
+const closed = () => sessions().filter(s => s.endAt != null);
+function prevClosed(beforeTs, excludeId) {
+  return closed().filter(s => s.id !== excludeId && s.startAt < beforeTs).pop() || null;
+}
+const kwhOf = s => s.endReading != null ? r2(s.endReading - s.startReading) : 0;
+const costOf = s => r2(kwhOf(s) * (s.rate ? s.rate.price : priceOf(DEFAULT_RATE)));
+const monthSessions = k => closed().filter(s => monthKey(s.startAt) === k);
+const totals = list => list.reduce((a, s) => ({ kwh: r2(a.kwh + kwhOf(s)), cost: r2(a.cost + costOf(s)) }), { kwh: 0, cost: 0 });
+const config = () => state.records['config'] || { id: 'config', type: 'config' };
+function neighborUseIn(k) {
+  const list = closed();
+  let sum = 0;
+  for (let i = 1; i < list.length; i++) {
+    if (monthKey(list[i].startAt) !== k) continue;
+    const g = list[i].startReading - list[i - 1].endReading;
+    if (g > 0) sum += g;
+  }
+  return r2(sum);
+}
+
+/* ---------- sync ---------- */
+let syncing = false, syncTimer = null;
+function scheduleSync(delay = 600) { clearTimeout(syncTimer); syncTimer = setTimeout(sync, delay); }
+async function api(payload) {
+  const res = await fetch(state.meta.syncUrl, {
+    method: 'POST', redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ ...payload, secret: state.meta.secret || '' })
+  });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error || 'שגיאת שרת');
+  return j;
+}
+async function sync() {
+  if (syncing || !state.meta.syncUrl) { updateBadge(); return; }
+  if (!navigator.onLine) { updateBadge(); return; }
+  syncing = true; updateBadge();
+  try {
+    const photos = (await idb.all().catch(() => [])).filter(p => !p.uploaded);
+    for (const p of photos) {
+      const s = state.records[p.sessionId];
+      if (!s) continue;
+      const j = await api({ action: 'photo', name: `${dayStr(s.startAt)}_${p.slot}_${p.id.slice(0, 6)}.jpg`, data: p.data.split(',')[1] });
+      p.uploaded = true; await idb.put(p);
+      s.photos = s.photos || {};
+      s.photos[p.slot] = { ...(s.photos[p.slot] || {}), id: p.id, url: j.url };
+      s.updatedAt = Date.now(); s.dirty = true;
+    }
+    const dirty = Object.values(state.records).filter(r => r.dirty).map(({ dirty, ...r }) => r);
+    const j = await api({ action: 'sync', records: dirty });
+    for (const r of j.records) {
+      const l = state.records[r.id];
+      if (!l || !l.dirty || r.updatedAt >= l.updatedAt) state.records[r.id] = r;
+    }
+    saveMeta({ lastSync: Date.now(), syncError: null, netFail: false });
+  } catch (e) {
+    // TypeError = the request never reached the server (no signal) – not a real error
+    if (e instanceof TypeError) saveMeta({ netFail: true });
+    else saveMeta({ syncError: String(e.message || e), netFail: false });
+  }
+  syncing = false;
+  save(); render();
+}
+function updateBadge() {
+  const b = $('#badge');
+  const pending = Object.values(state.records).filter(r => r.dirty).length;
+  b.className = 'badge';
+  if (!state.meta.syncUrl) { b.textContent = 'בטלפון בלבד'; return; }
+  if (syncing) { b.textContent = 'מסנכרן…'; return; }
+  if (!navigator.onLine || state.meta.netFail) { b.classList.add('pend'); b.textContent = pending ? `אין רשת · ${pending} ממתינים` : 'אין רשת'; return; }
+  if (state.meta.syncError) { b.classList.add('err'); b.textContent = 'שגיאת סנכרון'; return; }
+  if (pending) { b.classList.add('pend'); b.textContent = `${pending} ממתינים`; return; }
+  b.classList.add('ok'); b.textContent = state.meta.lastSync ? `מסונכרן ${fmtTime(state.meta.lastSync)}` : 'מסונכרן';
+}
+
+/* ---------- views ---------- */
+function render() {
+  updateBadge();
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === state.view));
+  ['home', 'history', 'summary', 'settings'].forEach(v => { $('#view-' + v).hidden = v !== state.view; });
+  if (state.view === 'home') renderHome();
+  if (state.view === 'history') renderHistory();
+  if (state.view === 'summary') renderSummary();
+  if (state.view === 'settings' && !$('#view-settings').contains(document.activeElement)) renderSettings();
+}
+
+function renderHome() {
+  const o = openSession();
+  const last = closed().pop();
+  const k = monthKey(Date.now());
+  const ms = monthSessions(k), t = totals(ms);
+  let h = '';
+  if (!state.meta.syncUrl) h += `<div class="note warn">הסנכרון עוד לא הוגדר, ולכן הנתונים נשמרים רק בטלפון הזה. <a href="#" data-go="settings">להגדרה</a></div>`;
+  if (o) {
+    h += `<div class="card status busy">
+      <div class="st-label"><span class="dot"></span>העמדה תפוסה, יש טעינה פתוחה</div>
+      <div class="st-main">${esc(o.startBy || 'מישהו')} חיבר/ה ${ago(o.startAt)}</div>
+      <div class="st-sub">התחלה ${fmtDT(o.startAt)} · קריאת מונה <span class="num">${fmtNum(o.startReading)}</span></div>
+    </div>
+    <button class="btn" data-act="end">סיימתי לטעון</button>`;
+  } else {
+    h += `<div class="card status free">
+      <div class="st-label"><span class="dot"></span>אין טעינה פתוחה</div>
+      <div class="st-sub">${last ? `טעינה אחרונה הסתיימה ${fmtDT(last.endAt)} · מונה <span class="num">${fmtNum(last.endReading)}</span>` : 'עוד לא נרשמו טעינות'}</div>
+    </div>
+    <button class="btn" data-act="start">התחלתי לטעון</button>`;
+  }
+  h += `<div class="card" style="margin-top:14px">
+    <div class="card-title">${monthName(k)}</div>
+    <div class="stats">
+      <div><b>${ms.length}</b><span>טעינות</span></div>
+      <div><b class="num">${fmtKwh(t.kwh)}</b><span>קוט״ש</span></div>
+      <div><b class="num">${fmtILS(t.cost)}</b><span>לתשלום</span></div>
+    </div>
+  </div>
+  <p class="muted">הטלפון הזה רשום בשם <b>${esc(state.meta.name || '—')}</b>.${state.meta.syncUrl ? ' הסטטוס מתעדכן כשיש רשת, ואם מישהו חיבר בלי קליטה הוא יופיע כשהטלפון שלו יתחבר.' : ''}</p>`;
+  $('#view-home').innerHTML = h;
+}
+
+function renderHistory() {
+  const list = sessions().slice().reverse();
+  let h = `<button class="btn secondary" data-act="new">+ הוספת טעינה ידנית</button>`;
+  if (!list.length) { $('#view-history').innerHTML = h + `<p class="muted" style="text-align:center;margin-top:30px">אין עדיין טעינות</p>`; return; }
+  const asc = closed();
+  const gapBefore = s => { const i = asc.indexOf(s); if (i <= 0) return null; return r2(s.startReading - asc[i - 1].endReading); };
+  const groups = {};
+  list.forEach(s => (groups[monthKey(s.startAt)] = groups[monthKey(s.startAt)] || []).push(s));
+  for (const k of Object.keys(groups)) {
+    const t = totals(groups[k].filter(s => s.endAt != null));
+    h += `<div class="month-h"><span>${monthName(k)}</span><span><span class="num">${fmtKwh(t.kwh)}</span> קוט״ש · <span class="num">${fmtILS(t.cost)}</span></span></div><div class="card" style="padding:4px 16px"><ul class="list">`;
+    for (const s of groups[k]) {
+      const isOpen = s.endAt == null;
+      h += `<li class="item" data-id="${esc(s.id)}">
+        <div class="l"><div class="t">${fmtD(s.startAt)} · ${fmtTime(s.startAt)}${isOpen ? '<span class="tag">פתוחה</span>' : ''}</div>
+        <div class="s">${esc(s.startBy || '')}${s.endBy && s.endBy !== s.startBy ? ' ← ' + esc(s.endBy) : ''} · <span class="num">${fmtNum(s.startReading)} → ${isOpen ? '…' : fmtNum(s.endReading)}</span>${s.note ? ' · ' + esc(s.note) : ''}</div></div>
+        <div class="r">${isOpen ? '' : `<div class="t num">${fmtILS(costOf(s))}</div><div class="s num">${fmtKwh(kwhOf(s))} קוט״ש</div>`}</div>
+      </li>`;
+      const g = isOpen ? null : gapBefore(s);
+      if (g != null && g > 0) h += `<li class="gap">לפי המונה, השכן השתמש בין הטעינות ב-<span class="num">${fmtKwh(g)}</span> קוט״ש</li>`;
+      if (g != null && g < 0) h += `<li class="gap" style="color:var(--danger)">הקריאה נמוכה ב-<span class="num">${fmtKwh(-g)}</span> מהקריאה הקודמת, כדאי לבדוק</li>`;
+    }
+    h += `</ul></div>`;
+  }
+  $('#view-history').innerHTML = h;
+}
+
+function summaryText(k) {
+  const ms = monthSessions(k), t = totals(ms);
+  const prices = [...new Set(ms.map(s => s.rate && s.rate.price.toFixed(4)))];
+  let txt = `סיכום טעינות לחודש ${monthName(k)}\n`;
+  txt += `מספר טעינות: ${ms.length}\n`;
+  txt += `סה"כ: ${fmtKwh(t.kwh)} קוט"ש\n`;
+  if (prices.length === 1 && ms[0]) txt += `מחיר לקוט"ש: ₪${ms[0].rate.price.toFixed(3)}\n`;
+  txt += `לתשלום: ${fmtILS(t.cost)}\n\nפירוט:\n`;
+  ms.forEach(s => { txt += `${fmtD(s.startAt)} · ${fmtNum(s.startReading)} → ${fmtNum(s.endReading)} · ${fmtKwh(kwhOf(s))} קוט"ש · ${fmtILS(costOf(s))}\n`; });
+  return txt.trim();
+}
+function renderSummary() {
+  const months = [...new Set([monthKey(Date.now()), ...closed().map(s => monthKey(s.startAt))])].sort().reverse();
+  if (!state.summaryMonth || !months.includes(state.summaryMonth)) {
+    const now = new Date(); const prev = monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    state.summaryMonth = months.includes(prev) && now.getDate() <= 10 ? prev : months[0];
+  }
+  const k = state.summaryMonth, ms = monthSessions(k), t = totals(ms);
+  const paid = state.records['pay-' + k];
+  const isPaid = paid && !paid.deleted;
+  const nu = neighborUseIn(k);
+  let h = `<label for="monthSel" style="margin-top:0">חודש</label>
+  <select id="monthSel">${months.map(m => `<option value="${m}" ${m === k ? 'selected' : ''}>${monthName(m)}</option>`).join('')}</select>
+  <div class="card" style="margin-top:14px">
+    <div class="stats">
+      <div><b>${ms.length}</b><span>טעינות</span></div>
+      <div><b class="num">${fmtKwh(t.kwh)}</b><span>קוט״ש</span></div>
+      <div><b class="num">${fmtILS(t.cost)}</b><span>לתשלום${isPaid ? '<span class="tag paid">שולם</span>' : ''}</span></div>
+    </div>
+    ${nu > 0 ? `<p class="muted" style="margin:12px 0 0">לידיעה: לפי הפערים במונה, השכן השתמש החודש בכ-<span class="num">${fmtKwh(nu)}</span> קוט״ש בין הטעינות שלכם.</p>` : ''}
+  </div>
+  <div class="card"><div class="card-title">ההודעה לשכן</div><pre class="msg">${esc(summaryText(k))}</pre>
+    <div class="row"><button class="btn" data-act="wa">שליחה בוואטסאפ</button><button class="btn secondary" data-act="copy">העתקה</button></div>
+  </div>
+  <button class="btn ${isPaid ? 'secondary' : ''}" data-act="paid">${isPaid ? `שולם ב-${fmtD(paid.paidAt)}, לביטול הסימון` : 'סימון החודש כשולם'}</button>`;
+  $('#view-summary').innerHTML = h;
+  $('#monthSel').onchange = e => { state.summaryMonth = e.target.value; renderSummary(); };
+}
+
+function renderSettings() {
+  const cfg = config();
+  const rs = rates();
+  let h = `<div class="card"><div class="card-title">הטלפון הזה</div>
+    <label for="sName" style="margin-top:0">השם שיופיע ברישומים מהטלפון הזה</label>
+    <input id="sName" value="${esc(state.meta.name || '')}" placeholder="למשל: אני, אשתי, השכן">
+  </div>
+  <div class="card"><div class="card-title">תעריף</div>
+    <table class="rates"><tr><th>מתאריך</th><th>בסיס</th><th>עמלה</th><th>מע״מ על העמלה</th><th>לקוט״ש</th><th></th></tr>
+    ${rs.map(r => `<tr><td class="num">${r.from === '2000-01-01' ? 'מההתחלה' : new Date(r.from).toLocaleDateString('he-IL')}</td><td class="num">${r.base}</td><td class="num">${r.feePct}%</td><td class="num">${r.vatPct}%</td><td class="num"><b>₪${priceOf(r).toFixed(3)}</b></td><td>${r.id !== 'rate-default' ? `<a href="#" data-delrate="${esc(r.id)}">מחיקה</a>` : ''}</td></tr>`).join('')}
+    </table>
+    <p class="muted">המחיר לקוט״ש מחושב כך: בסיס + (בסיס × עמלה) + מע״מ על העמלה בלבד. טעינה ישנה נשארת לפי המחיר שהיה בתוקף כשהיא התחילה.</p>
+    <details><summary style="cursor:pointer;color:var(--accent)">עדכון תעריף</summary>
+      <label for="rFrom">בתוקף מתאריך</label><input id="rFrom" type="date" value="${dayStr(Date.now())}">
+      <div class="grid3">
+        <div><label for="rBase">בסיס ₪</label><input id="rBase" inputmode="decimal" value="${rs[0] ? rs[0].base : 0.67}"></div>
+        <div><label for="rFee">עמלה %</label><input id="rFee" inputmode="decimal" value="${rs[0] ? rs[0].feePct : 1.5}"></div>
+        <div><label for="rVat">מע״מ %</label><input id="rVat" inputmode="decimal" value="${rs[0] ? rs[0].vatPct : 18}"></div>
+      </div>
+      <button class="btn" style="margin-top:12px" data-act="addrate">שמירת תעריף</button>
+    </details>
+  </div>
+  <div class="card"><div class="card-title">השכן</div>
+    <label for="nPhone" style="margin-top:0">מספר וואטסאפ לשליחת הסיכום (רשות)</label>
+    <input id="nPhone" inputmode="tel" dir="ltr" value="${esc(cfg.neighborPhone || '')}" placeholder="05X-XXXXXXX">
+  </div>
+  <div class="card"><div class="card-title">סנכרון בין הטלפונים</div>
+    <label for="sUrl" style="margin-top:0">כתובת הסקריפט (Web app URL)</label>
+    <input id="sUrl" dir="ltr" value="${esc(state.meta.syncUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec">
+    <label for="sSecret">סיסמה משותפת</label>
+    <input id="sSecret" dir="ltr" value="${esc(state.meta.secret || '')}">
+    <div class="row" style="margin-top:12px"><button class="btn" data-act="savesync">שמירה ובדיקה</button><button class="btn secondary" data-act="share" ${state.meta.syncUrl ? '' : 'disabled'}>שליחת קישור הצטרפות</button></div>
+    <p class="muted">${state.meta.lastSync ? `סנכרון אחרון: ${fmtDT(state.meta.lastSync)}` : 'עוד לא בוצע סנכרון'}${state.meta.syncError ? `<br><span style="color:var(--danger)">שגיאה: ${esc(state.meta.syncError)}</span>` : ''}</p>
+    <p class="muted">"קישור הצטרפות" הוא קישור שאפשר לשלוח לאשתך או לשכן. מי שפותח אותו מקבל את האפליקציה כשהסנכרון כבר מוגדר, ורק בוחר שם.</p>
+  </div>
+  <div class="card"><div class="card-title">נתונים</div>
+    <button class="btn secondary" data-act="csv">ייצוא לאקסל (CSV)</button>
+    <p class="muted">${sessions().length} טעינות שמורות · גרסה ${VERSION}</p>
+  </div>`;
+  $('#view-settings').innerHTML = h;
+  $('#sName').onchange = e => { saveMeta({ name: e.target.value.trim() }); toast('השם נשמר'); };
+  $('#nPhone').onchange = e => { put({ ...config(), neighborPhone: e.target.value.trim() }); toast('נשמר'); };
+}
+
+/* ---------- session form ---------- */
+async function compress(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const max = 1280, sc = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.72);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function openForm(mode, existing) {
+  // mode: start | end | edit | new
+  const s = existing ? JSON.parse(JSON.stringify(existing)) : { id: uid(), type: 'session' };
+  const showStart = mode !== 'end', showEnd = mode !== 'start';
+  const title = { start: 'התחלת טעינה', end: 'סיום טעינה', edit: 'עריכת טעינה', new: 'הוספת טעינה ידנית' }[mode];
+  const now = Date.now();
+  const photoField = slot => `<div class="photo-btn"><label class="btn small secondary" style="margin:0">צילום המונה<input type="file" accept="image/*" capture="environment" data-photo="${slot}" hidden></label><img data-thumb="${slot}" hidden alt=""><span class="muted" data-pinfo="${slot}">${s.photos && s.photos[slot] ? (s.photos[slot].url ? `<a href="${esc(s.photos[slot].url)}" target="_blank" rel="noopener">תמונה שמורה</a>` : 'תמונה ממתינה להעלאה') : 'רשות'}</span></div>`;
+  let h = `<form class="dlg" method="dialog" id="sf"><h2>${title}</h2>`;
+  if (mode === 'end') h += `<p class="muted" style="margin:0">התחיל ${fmtDT(s.startAt)}, קריאה <span class="num">${fmtNum(s.startReading)}</span></p>`;
+  if (showStart) h += `
+    <label for="fStartR">קריאת המונה בהתחלה</label>
+    <input id="fStartR" class="big" inputmode="decimal" autocomplete="off" value="${s.startReading ?? ''}" placeholder="${(() => { const p = closed().pop(); return p ? fmtNum(p.endReading).replace(/,/g, '') : ''; })()}">
+    ${photoField('start')}
+    <label for="fStartT">זמן חיבור</label>
+    <input id="fStartT" type="datetime-local" value="${toLocalInput(s.startAt || now)}">`;
+  if (showEnd) h += `
+    <label for="fEndR">קריאת המונה בסיום${mode === 'new' || mode === 'edit' ? ' (ריק, אם הטעינה עדיין פתוחה)' : ''}</label>
+    <input id="fEndR" class="big" inputmode="decimal" autocomplete="off" value="${s.endReading ?? ''}">
+    ${photoField('end')}
+    <label for="fEndT">זמן ניתוק</label>
+    <input id="fEndT" type="datetime-local" value="${toLocalInput(s.endAt || now)}">`;
+  h += `<label for="fNote">הערה (רשות)</label><input id="fNote" value="${esc(s.note || '')}" placeholder="למשל: השכן חיבר">
+    <div class="info" id="fInfo" hidden></div>
+    <div class="err" id="fErr"></div>
+    <div class="row" style="margin-top:6px"><button class="btn" value="save" id="fSave">שמירה</button><button class="btn secondary" value="cancel" formnovalidate>ביטול</button></div>
+    ${mode === 'edit' ? `<button class="btn danger" style="margin-top:10px" type="button" id="fDel">מחיקת הטעינה</button>` : ''}
+  </form>`;
+  const dlg = $('#dlg'); dlg.innerHTML = h;
+  const pending = {};
+  const v = id => { const el = $('#' + id); return el ? el.value : null; };
+
+  const info = () => {
+    const box = $('#fInfo'); const sr = showStart ? parseNum(v('fStartR')) : s.startReading;
+    const er = showEnd ? parseNum(v('fEndR')) : null;
+    const st = showStart ? new Date(v('fStartT')).getTime() : s.startAt;
+    let msg = '', warn = false;
+    if (sr != null && er == null) {
+      const p = prevClosed(st || now, s.id);
+      if (p) {
+        const g = r2(sr - p.endReading);
+        if (g > 0) msg = `מאז הטעינה הקודמת (מונה ${fmtNum(p.endReading)}) נצרכו <b class="num">${fmtKwh(g)}</b> קוט״ש, כנראה על ידי השכן.`;
+        else if (g < 0) { msg = `הקריאה נמוכה ב-${fmtKwh(-g)} מקריאת הסיום הקודמת (${fmtNum(p.endReading)}). כדאי לבדוק.`; warn = true; }
+        else msg = 'הקריאה זהה לסיום הטעינה הקודמת.';
+      }
+    }
+    if (sr != null && er != null) {
+      const k = r2(er - sr);
+      if (k < 0) { msg = 'קריאת הסיום נמוכה מקריאת ההתחלה.'; warn = true; }
+      else { const rt = s.rate || rateFor(st || now); msg = `נטענו <b class="num">${fmtKwh(k)}</b> קוט״ש · עלות <b class="num">${fmtILS(k * rt.price)}</b> <span class="muted">(₪${rt.price.toFixed(3)} לקוט״ש)</span>`; }
+    }
+    box.hidden = !msg; box.innerHTML = msg; box.className = 'info' + (warn ? ' warn' : '');
+  };
+  dlg.querySelectorAll('input').forEach(i => i.addEventListener('input', info));
+  dlg.querySelectorAll('[data-photo]').forEach(inp => inp.addEventListener('change', async () => {
+    const f = inp.files[0]; if (!f) return;
+    const slot = inp.dataset.photo;
+    $(`[data-pinfo="${slot}"]`).textContent = 'מעבד…';
+    try {
+      pending[slot] = await compress(f);
+      const im = $(`[data-thumb="${slot}"]`); im.src = pending[slot]; im.hidden = false;
+      $(`[data-pinfo="${slot}"]`).textContent = 'צולם ✓';
+    } catch (e) { $(`[data-pinfo="${slot}"]`).textContent = 'שגיאה בתמונה'; }
+  }));
+  info();
+
+  $('#sf').onsubmit = async ev => {
+    if (ev.submitter && ev.submitter.value === 'cancel') return;
+    ev.preventDefault();
+    const err = m => { $('#fErr').textContent = m; };
+    const name = state.meta.name || '';
+    if (showStart) {
+      const sr = parseNum(v('fStartR'));
+      if (sr == null) return err('צריך להזין קריאת התחלה');
+      const st = new Date(v('fStartT')).getTime();
+      if (!isFinite(st)) return err('זמן חיבור לא תקין');
+      const dayChanged = !s.startAt || dayStr(s.startAt) !== dayStr(st);
+      s.startReading = sr; s.startAt = st;
+      if (!s.rate || dayChanged) s.rate = rateFor(st);
+      if (!s.startBy) s.startBy = name;
+    }
+    if (showEnd) {
+      const raw = v('fEndR').trim();
+      if (raw === '') {
+        if (mode === 'end') return err('צריך להזין קריאת סיום');
+        s.endReading = null; s.endAt = null; s.endBy = null;
+      } else {
+        const er = parseNum(raw);
+        if (er == null) return err('קריאת סיום לא תקינה');
+        if (er < s.startReading) return err('קריאת הסיום נמוכה מקריאת ההתחלה');
+        const et = new Date(v('fEndT')).getTime();
+        if (!isFinite(et) || et < s.startAt) return err('זמן הניתוק צריך להיות אחרי זמן החיבור');
+        s.endReading = er; s.endAt = et;
+        if (!s.endBy) s.endBy = name;
+      }
+    }
+    s.note = v('fNote').trim();
+    for (const slot of Object.keys(pending)) {
+      const pid = uid();
+      await idb.put({ id: pid, sessionId: s.id, slot, data: pending[slot], uploaded: false }).catch(() => {});
+      s.photos = s.photos || {}; s.photos[slot] = { id: pid };
+    }
+    put(s);
+    dlg.close();
+    toast(mode === 'start' ? 'הטעינה התחילה' : mode === 'end' ? `נרשם: ${fmtKwh(kwhOf(s))} קוט״ש · ${fmtILS(costOf(s))}` : 'נשמר');
+  };
+  const del = $('#fDel');
+  if (del) del.onclick = () => { if (confirm('למחוק את הטעינה הזאת?')) { put({ ...s, deleted: true }); dlg.close(); toast('נמחק'); } };
+  dlg.showModal();
+  const first = dlg.querySelector('input.big'); if (first && mode !== 'edit') setTimeout(() => first.focus(), 50);
+}
+
+function askName(after) {
+  const dlg = $('#dlg');
+  dlg.innerHTML = `<form class="dlg" id="nf"><h2>ברוכים הבאים</h2>
+    <p class="muted">איך לקרוא לטלפון הזה ברישומים? השם יופיע ליד כל טעינה שתירשם מכאן.</p>
+    <input id="nfName" placeholder="למשל: אני, אשתי, השכן" required>
+    <button class="btn" style="margin-top:14px">המשך</button></form>`;
+  $('#nf').onsubmit = e => { e.preventDefault(); const n = $('#nfName').value.trim(); if (!n) return; saveMeta({ name: n }); dlg.close(); render(); after && after(); };
+  dlg.addEventListener('cancel', e => e.preventDefault(), { once: true });
+  dlg.showModal();
+}
+
+/* ---------- actions ---------- */
+function normPhone(p) { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '972' + d.slice(1); return d; }
+function shareLink() {
+  const payload = btoa(unescape(encodeURIComponent(JSON.stringify({ u: state.meta.syncUrl, s: state.meta.secret || '' }))));
+  return location.origin + location.pathname + '#join=' + payload;
+}
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function csv() {
+  const q = x => `"${String(x ?? '').replace(/"/g, '""')}"`;
+  const rows = [['התחלה', 'קריאת התחלה', 'סיום', 'קריאת סיום', 'קוט"ש', 'מחיר לקוט"ש', 'עלות', 'חובר ע"י', 'נותק ע"י', 'הערה']];
+  sessions().forEach(s => rows.push([new Date(s.startAt).toLocaleString('he-IL'), s.startReading, s.endAt ? new Date(s.endAt).toLocaleString('he-IL') : '', s.endReading ?? '', s.endAt ? kwhOf(s) : '', s.rate ? s.rate.price.toFixed(4) : '', s.endAt ? costOf(s) : '', s.startBy || '', s.endBy || '', s.note || '']));
+  download(`טעינות-${dayStr(Date.now())}.csv`, rows.map(r => r.map(q).join(',')).join('\r\n'));
+}
+
+document.addEventListener('click', async e => {
+  const tab = e.target.closest('.tabs button');
+  if (tab) { state.view = tab.dataset.view; render(); window.scrollTo(0, 0); return; }
+  const go = e.target.closest('[data-go]');
+  if (go) { e.preventDefault(); state.view = go.dataset.go; render(); return; }
+  const item = e.target.closest('[data-id]');
+  if (item) { openForm('edit', state.records[item.dataset.id]); return; }
+  const dr = e.target.closest('[data-delrate]');
+  if (dr) { e.preventDefault(); if (confirm('למחוק את התעריף הזה?')) put({ ...state.records[dr.dataset.delrate], deleted: true }); return; }
+  if (e.target.closest('#badge')) { if (state.meta.syncUrl) { sync(); } else { state.view = 'settings'; render(); } return; }
+  const act = e.target.closest('[data-act]'); if (!act) return;
+  const a = act.dataset.act;
+  if (a === 'start') { if (!state.meta.name) return askName(() => openForm('start')); openForm('start'); }
+  if (a === 'end') openForm('end', openSession());
+  if (a === 'new') openForm('new');
+  if (a === 'wa') { const p = normPhone(config().neighborPhone); window.open(`https://wa.me/${p}?text=${encodeURIComponent(summaryText(state.summaryMonth))}`, '_blank'); }
+  if (a === 'copy') { try { await navigator.clipboard.writeText(summaryText(state.summaryMonth)); toast('הועתק'); } catch (_) { toast('לא הצלחתי להעתיק'); } }
+  if (a === 'paid') {
+    const id = 'pay-' + state.summaryMonth, cur = state.records[id];
+    put(cur && !cur.deleted ? { ...cur, deleted: true } : { id, type: 'payment', month: state.summaryMonth, paidAt: Date.now(), deleted: false });
+  }
+  if (a === 'addrate') {
+    const from = $('#rFrom').value, base = parseNum($('#rBase').value), fee = parseNum($('#rFee').value), vat = parseNum($('#rVat').value);
+    if (!from || base == null || fee == null || vat == null) return toast('חסרים ערכים');
+    const same = rates().find(r => r.from === from);
+    put({ ...(same || { id: 'rate-' + uid(), type: 'rate' }), from, base, feePct: fee, vatPct: vat });
+    renderSettings(); toast(`נשמר: ₪${priceOf({ base, feePct: fee, vatPct: vat }).toFixed(3)} לקוט״ש`);
+  }
+  if (a === 'savesync') {
+    saveMeta({ syncUrl: $('#sUrl').value.trim(), secret: $('#sSecret').value.trim(), syncError: null });
+    if (!state.meta.syncUrl) { renderSettings(); return toast('הסנכרון בוטל'); }
+    toast('בודק…'); await sync(); renderSettings();
+    toast(state.meta.syncError ? 'הסנכרון נכשל' : state.meta.netFail ? 'אין חיבור לשרת – בדוק את הכתובת או את הרשת' : 'הסנכרון עובד ✓');
+  }
+  if (a === 'share') {
+    const link = shareLink();
+    const txt = `קישור לאפליקציית יומן הטעינה. פותחים אותו בכרום, בוחרים שם, ואז בתפריט ⋮ בוחרים "הוספה למסך הבית":\n${link}`;
+    if (navigator.share) { try { await navigator.share({ text: txt }); } catch (_) {} }
+    else { try { await navigator.clipboard.writeText(txt); toast('הקישור הועתק'); } catch (_) { prompt('העתק את הקישור:', link); } }
+  }
+  if (a === 'csv') csv();
+});
+
+/* ---------- boot ---------- */
+function handleJoin() {
+  const m = location.hash.match(/^#join=(.+)$/);
+  if (!m) return false;
+  try {
+    const { u, s } = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+    if (u) saveMeta({ syncUrl: u, secret: s, syncError: null });
+  } catch (e) { toast('קישור ההצטרפות לא תקין'); }
+  history.replaceState(null, '', location.pathname);
+  return true;
+}
+load();
+const joined = handleJoin();
+render();
+if (!state.meta.name) askName(() => { if (joined) toast('מחובר לסנכרון ✓'); });
+sync();
+setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (state.view === 'home') renderHome(); } }, 60000);
+window.addEventListener('online', () => sync());
+window.addEventListener('offline', updateBadge);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+</script>
+</body>
+</html>
