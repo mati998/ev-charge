@@ -12,6 +12,7 @@
 :root{--bg:#f4f6f8;--card:#fff;--text:#141a22;--muted:#5d6675;--line:#e2e6ec;--accent:#0f766e;--accent-ink:#fff;--warn:#92400e;--warn-bg:#fef3c7;--busy:#c2410c;--busy-bg:#fff1e6;--free:#15803d;--free-bg:#e7f8ee;--danger:#b91c1c}
 @media (prefers-color-scheme:dark){:root{--bg:#0e1115;--card:#181c22;--text:#e8ebf0;--muted:#9aa3b2;--line:#2a3039;--accent:#2dd4bf;--accent-ink:#04201c;--warn:#fcd34d;--warn-bg:#33270a;--busy:#fb923c;--busy-bg:#33190a;--free:#4ade80;--free-bg:#0d2617;--danger:#f87171}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Roboto,Arial,sans-serif;font-size:16px;line-height:1.45}
 body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 a{color:var(--accent)}
@@ -81,7 +82,12 @@ pre.msg{white-space:pre-wrap;font-family:inherit;background:var(--bg);border-rad
 table.rates{width:100%;border-collapse:collapse;font-size:14px}
 table.rates td,table.rates th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:right}
 table.rates th{color:var(--muted);font-weight:500}
-.toast{position:fixed;bottom:calc(86px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+.fab{position:fixed;left:16px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:6;display:flex;align-items:center;gap:8px;padding:14px 20px;border:0;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:16px;font-weight:700;font-family:inherit;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.fab svg{width:20px;height:20px}
+.fab.end{background:var(--busy);color:#fff}
+.fab:active{transform:scale(.97)}
+.toast{position:fixed;bottom:calc(146px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
 </style>
 </head>
@@ -102,6 +108,7 @@ table.rates th{color:var(--muted);font-weight:500}
   <button data-view="summary" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>סיכום</button>
   <button data-view="settings" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>הגדרות</button>
 </nav>
+<button id="fab" class="fab" type="button" data-act="start"></button>
 <dialog id="dlg"></dialog>
 <div id="toast" class="toast"></div>
 
@@ -204,6 +211,21 @@ const costOf = s => r2(kwhOf(s) * (s.rate ? s.rate.price : priceOf(DEFAULT_RATE)
 const monthSessions = k => closed().filter(s => monthKey(s.startAt) === k);
 const totals = list => list.reduce((a, s) => ({ kwh: r2(a.kwh + kwhOf(s)), cost: r2(a.cost + costOf(s)) }), { kwh: 0, cost: 0 });
 const config = () => state.records['config'] || { id: 'config', type: 'config' };
+const isMember = () => state.meta.role === 'member'; // joined via link: no settings, limited actions
+const isNeighbor = () => state.meta.kind === 'neighbor';
+// names live in the synced config record (set in Settings), not in the public code
+function ppl() {
+  const c = config();
+  return { owner: c.ownerName || (!isMember() && state.meta.name) || 'בעל הרכב', family: c.familyName || '', neighbor: c.neighborName || 'השכן', surname: c.surname || '' };
+}
+const carOf = () => { const p = ppl(); return 'הרכב של ' + (p.surname || (p.family ? `${p.owner} ו${p.family}` : p.owner)); };
+// the neighbor sees the family name instead of "מתי" / "חיה"; between the couple, first names stay
+function who(n) {
+  const p = ppl();
+  if (isNeighbor() && p.surname && n && (n === p.owner || n === p.family)) return p.surname;
+  return n || '';
+}
+const canEdit = s => !isMember() || (state.meta.name && (s.startBy === state.meta.name || s.endBy === state.meta.name));
 function neighborUseIn(k) {
   const list = closed();
   let sum = 0;
@@ -273,8 +295,16 @@ function updateBadge() {
 /* ---------- views ---------- */
 function render() {
   updateBadge();
+  if (isMember() && state.view === 'settings') state.view = 'home';
+  document.querySelector('.tabs [data-view=settings]').hidden = isMember();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === state.view));
   ['home', 'history', 'summary', 'settings'].forEach(v => { $('#view-' + v).hidden = v !== state.view; });
+  const fab = $('#fab'), busy = !!openSession();
+  fab.dataset.act = busy ? 'end' : 'start';
+  fab.className = 'fab' + (busy ? ' end' : '');
+  fab.innerHTML = busy
+    ? '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>סיום טעינה'
+    : '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>התחלת טעינה';
   if (state.view === 'home') renderHome();
   if (state.view === 'history') renderHistory();
   if (state.view === 'summary') renderSummary();
@@ -291,7 +321,7 @@ function renderHome() {
   if (o) {
     h += `<div class="card status busy">
       <div class="st-label"><span class="dot"></span>העמדה תפוסה, יש טעינה פתוחה</div>
-      <div class="st-main">${esc(o.startBy || 'מישהו')} חיבר/ה ${ago(o.startAt)}</div>
+      <div class="st-main">${esc(who(o.startBy) || 'מישהו')} חיבר/ה ${ago(o.startAt)}</div>
       <div class="st-sub">התחלה ${fmtDT(o.startAt)} · קריאת מונה <span class="num">${fmtNum(o.startReading)}</span></div>
     </div>
     <button class="btn" data-act="end">סיימתי לטעון</button>`;
@@ -300,7 +330,7 @@ function renderHome() {
       <div class="st-label"><span class="dot"></span>אין טעינה פתוחה</div>
       <div class="st-sub">${last ? `טעינה אחרונה הסתיימה ${fmtDT(last.endAt)} · מונה <span class="num">${fmtNum(last.endReading)}</span>` : 'עוד לא נרשמו טעינות'}</div>
     </div>
-    <button class="btn" data-act="start">התחלתי לטעון</button>`;
+    <button class="btn" data-act="start">${isNeighbor() ? `התחלתי לטעון את ${esc(carOf())}` : 'התחלתי לטעון'}</button>`;
   }
   h += `<div class="card" style="margin-top:14px">
     <div class="card-title">${monthName(k)}</div>
@@ -310,7 +340,7 @@ function renderHome() {
       <div><b class="num">${fmtILS(t.cost)}</b><span>לתשלום</span></div>
     </div>
   </div>
-  <p class="muted">הטלפון הזה רשום בשם <b>${esc(state.meta.name || '—')}</b>.${state.meta.syncUrl ? ' הסטטוס מתעדכן כשיש רשת, ואם מישהו חיבר בלי קליטה הוא יופיע כשהטלפון שלו יתחבר.' : ''}</p>`;
+  <p class="muted">הטלפון הזה רשום בשם <b>${esc(state.meta.name || '—')}</b>${isMember() ? ' (<a href="#" data-act="rename">שינוי</a>)' : ''}.${state.meta.syncUrl ? ' הסטטוס מתעדכן כשיש רשת, ואם מישהו חיבר בלי קליטה הוא יופיע כשהטלפון שלו יתחבר.' : ''}</p>`;
   $('#view-home').innerHTML = h;
 }
 
@@ -329,11 +359,11 @@ function renderHistory() {
       const isOpen = s.endAt == null;
       h += `<li class="item" data-id="${esc(s.id)}">
         <div class="l"><div class="t">${fmtD(s.startAt)} · ${fmtTime(s.startAt)}${isOpen ? '<span class="tag">פתוחה</span>' : ''}</div>
-        <div class="s">${esc(s.startBy || '')}${s.endBy && s.endBy !== s.startBy ? ' ← ' + esc(s.endBy) : ''} · <span class="num">${fmtNum(s.startReading)} → ${isOpen ? '…' : fmtNum(s.endReading)}</span>${s.note ? ' · ' + esc(s.note) : ''}</div></div>
+        <div class="s">${esc(who(s.startBy))}${s.endBy && who(s.endBy) !== who(s.startBy) ? ' ← ' + esc(who(s.endBy)) : ''} · <span class="num">${fmtNum(s.startReading)} → ${isOpen ? '…' : fmtNum(s.endReading)}</span>${s.note ? ' · ' + esc(s.note) : ''}</div></div>
         <div class="r">${isOpen ? '' : `<div class="t num">${fmtILS(costOf(s))}</div><div class="s num">${fmtKwh(kwhOf(s))} קוט״ש</div>`}</div>
       </li>`;
       const g = isOpen ? null : gapBefore(s);
-      if (g != null && g > 0) h += `<li class="gap">לפי המונה, השכן השתמש בין הטעינות ב-<span class="num">${fmtKwh(g)}</span> קוט״ש</li>`;
+      if (g != null && g > 0) h += `<li class="gap">לפי המונה, ${esc(ppl().neighbor)} השתמש בין הטעינות ב-<span class="num">${fmtKwh(g)}</span> קוט״ש</li>`;
       if (g != null && g < 0) h += `<li class="gap" style="color:var(--danger)">הקריאה נמוכה ב-<span class="num">${fmtKwh(-g)}</span> מהקריאה הקודמת, כדאי לבדוק</li>`;
     }
     h += `</ul></div>`;
@@ -370,12 +400,13 @@ function renderSummary() {
       <div><b class="num">${fmtKwh(t.kwh)}</b><span>קוט״ש</span></div>
       <div><b class="num">${fmtILS(t.cost)}</b><span>לתשלום${isPaid ? '<span class="tag paid">שולם</span>' : ''}</span></div>
     </div>
-    ${nu > 0 ? `<p class="muted" style="margin:12px 0 0">לידיעה: לפי הפערים במונה, השכן השתמש החודש בכ-<span class="num">${fmtKwh(nu)}</span> קוט״ש בין הטעינות שלכם.</p>` : ''}
+    ${nu > 0 ? `<p class="muted" style="margin:12px 0 0">לידיעה: לפי הפערים במונה, ${esc(ppl().neighbor)} השתמש החודש בכ-<span class="num">${fmtKwh(nu)}</span> קוט״ש בין הטעינות של ${esc(carOf())}.</p>` : ''}
   </div>
-  <div class="card"><div class="card-title">ההודעה לשכן</div><pre class="msg">${esc(summaryText(k))}</pre>
+  ${isMember() ? `<div class="card"><div class="card-title">פירוט</div><pre class="msg">${esc(summaryText(k))}</pre></div>` : `
+  <div class="card"><div class="card-title">ההודעה ל${esc(ppl().neighbor)}</div><pre class="msg">${esc(summaryText(k))}</pre>
     <div class="row"><button class="btn" data-act="wa">שליחה בוואטסאפ</button><button class="btn secondary" data-act="copy">העתקה</button></div>
   </div>
-  <button class="btn ${isPaid ? 'secondary' : ''}" data-act="paid">${isPaid ? `שולם ב-${fmtD(paid.paidAt)}, לביטול הסימון` : 'סימון החודש כשולם'}</button>`;
+  <button class="btn ${isPaid ? 'secondary' : ''}" data-act="paid">${isPaid ? `שולם ב-${fmtD(paid.paidAt)}, לביטול הסימון` : 'סימון החודש כשולם'}</button>`}`;
   $('#view-summary').innerHTML = h;
   $('#monthSel').onchange = e => { state.summaryMonth = e.target.value; renderSummary(); };
 }
@@ -383,11 +414,7 @@ function renderSummary() {
 function renderSettings() {
   const cfg = config();
   const rs = rates();
-  let h = `<div class="card"><div class="card-title">הטלפון הזה</div>
-    <label for="sName" style="margin-top:0">השם שיופיע ברישומים מהטלפון הזה</label>
-    <input id="sName" value="${esc(state.meta.name || '')}" placeholder="למשל: אני, אשתי, השכן">
-  </div>
-  <div class="card"><div class="card-title">תעריף</div>
+  let h = `<div class="card"><div class="card-title">תעריף</div>
     <table class="rates"><tr><th>מתאריך</th><th>בסיס</th><th>עמלה</th><th>מע״מ על העמלה</th><th>לקוט״ש</th><th></th></tr>
     ${rs.map(r => `<tr><td class="num">${r.from === '2000-01-01' ? 'מההתחלה' : new Date(r.from).toLocaleDateString('he-IL')}</td><td class="num">${r.base}</td><td class="num">${r.feePct}%</td><td class="num">${r.vatPct}%</td><td class="num"><b>₪${priceOf(r).toFixed(3)}</b></td><td>${r.id !== 'rate-default' ? `<a href="#" data-delrate="${esc(r.id)}">מחיקה</a>` : ''}</td></tr>`).join('')}
     </table>
@@ -402,26 +429,44 @@ function renderSettings() {
       <button class="btn" style="margin-top:12px" data-act="addrate">שמירת תעריף</button>
     </details>
   </div>
-  <div class="card"><div class="card-title">השכן</div>
-    <label for="nPhone" style="margin-top:0">מספר וואטסאפ לשליחת הסיכום (רשות)</label>
-    <input id="nPhone" inputmode="tel" dir="ltr" value="${esc(cfg.neighborPhone || '')}" placeholder="05X-XXXXXXX">
+  <div class="card"><div class="card-title">שמות</div>
+    <div class="grid3">
+      <div><label for="pOwner">שלך</label><input id="pOwner" data-cfg="ownerName" value="${esc(cfg.ownerName || state.meta.name || '')}"></div>
+      <div><label for="pFamily">אשתך</label><input id="pFamily" data-cfg="familyName" value="${esc(cfg.familyName || '')}"></div>
+      <div><label for="pNeighbor">השכן</label><input id="pNeighbor" data-cfg="neighborName" value="${esc(cfg.neighborName || '')}"></div>
+    </div>
+    <label for="pSurname">שם המשפחה, כפי שהשכן יראה אותו</label>
+    <input id="pSurname" data-cfg="surname" value="${esc(cfg.surname || '')}">
+    <p class="muted" style="margin-bottom:0">אצל השכן כתוב "הרכב של ${esc(ppl().surname || '…')}", וגם ברשימת הטעינות שלו מופיע שם המשפחה במקום השמות הפרטיים. אצלך ואצל אשתך מופיעים השמות הפרטיים.</p>
+    <label for="nPhone">מספר הוואטסאפ של השכן, לשליחת הסיכום (רשות)</label>
+    <input id="nPhone" data-cfg="neighborPhone" inputmode="tel" dir="ltr" value="${esc(cfg.neighborPhone || '')}" placeholder="05X-XXXXXXX">
   </div>
   <div class="card"><div class="card-title">סנכרון בין הטלפונים</div>
     <label for="sUrl" style="margin-top:0">כתובת הסקריפט (Web app URL)</label>
     <input id="sUrl" dir="ltr" value="${esc(state.meta.syncUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec">
     <label for="sSecret">סיסמה משותפת</label>
     <input id="sSecret" dir="ltr" value="${esc(state.meta.secret || '')}">
-    <div class="row" style="margin-top:12px"><button class="btn" data-act="savesync">שמירה ובדיקה</button><button class="btn secondary" data-act="share" ${state.meta.syncUrl ? '' : 'disabled'}>שליחת קישור הצטרפות</button></div>
+    <button class="btn" style="margin-top:12px" data-act="savesync">שמירה ובדיקה</button>
     <p class="muted">${state.meta.lastSync ? `סנכרון אחרון: ${fmtDT(state.meta.lastSync)}` : 'עוד לא בוצע סנכרון'}${state.meta.syncError ? `<br><span style="color:var(--danger)">שגיאה: ${esc(state.meta.syncError)}</span>` : ''}</p>
-    <p class="muted">"קישור הצטרפות" הוא קישור שאפשר לשלוח לאשתך או לשכן. מי שפותח אותו מקבל את האפליקציה כשהסנכרון כבר מוגדר, ורק בוחר שם.</p>
+  </div>
+  <div class="card"><div class="card-title">קישורי הצטרפות</div>
+    <div class="row">
+      <button class="btn secondary" data-act="share" data-kind="family" ${state.meta.syncUrl && cfg.familyName ? '' : 'disabled'}>שליחה ל${esc(cfg.familyName || 'אשתך')}</button>
+      <button class="btn secondary" data-act="share" data-kind="neighbor" ${state.meta.syncUrl && cfg.neighborName ? '' : 'disabled'}>שליחה ל${esc(cfg.neighborName || 'שכן')}</button>
+    </div>
+    <p class="muted">${state.meta.syncUrl ? '' : 'קודם צריך להגדיר את הסנכרון. '}השם נשמר בתוך הקישור, כך שמי שפותח אותו לא צריך להקליד כלום. הוא מקבל גרסה פשוטה, בלי הגדרות. אם השכן לוחץ על "התחלת טעינה", מופיעה לו אזהרה שהטעינה נרשמת על ${esc(carOf())}.</p>
   </div>
   <div class="card"><div class="card-title">נתונים</div>
     <button class="btn secondary" data-act="csv">ייצוא לאקסל (CSV)</button>
     <p class="muted">${sessions().length} טעינות שמורות · גרסה ${VERSION}</p>
   </div>`;
   $('#view-settings').innerHTML = h;
-  $('#sName').onchange = e => { saveMeta({ name: e.target.value.trim() }); toast('השם נשמר'); };
-  $('#nPhone').onchange = e => { put({ ...config(), neighborPhone: e.target.value.trim() }); toast('נשמר'); };
+  document.querySelectorAll('#view-settings [data-cfg]').forEach(inp => inp.onchange = () => {
+    const val = inp.value.trim();
+    put({ ...config(), [inp.dataset.cfg]: val });
+    if (inp.dataset.cfg === 'ownerName' && val) saveMeta({ name: val });
+    renderSettings(); toast('נשמר');
+  });
 }
 
 /* ---------- session form ---------- */
@@ -444,6 +489,7 @@ function openForm(mode, existing) {
   const now = Date.now();
   const photoField = slot => `<div class="photo-btn"><label class="btn small secondary" style="margin:0">צילום המונה<input type="file" accept="image/*" capture="environment" data-photo="${slot}" hidden></label><img data-thumb="${slot}" hidden alt=""><span class="muted" data-pinfo="${slot}">${s.photos && s.photos[slot] ? (s.photos[slot].url ? `<a href="${esc(s.photos[slot].url)}" target="_blank" rel="noopener">תמונה שמורה</a>` : 'תמונה ממתינה להעלאה') : 'רשות'}</span></div>`;
   let h = `<form class="dlg" method="dialog" id="sf"><h2>${title}</h2>`;
+  if (isNeighbor() && (mode === 'start' || mode === 'new')) h += `<div class="info warn" style="margin-top:8px">⚠️ שים לב: הטעינה נרשמת על <b>${esc(carOf())}</b>, והם משלמים עליה. אם אתה טוען את הרכב שלך, לא צריך לרשום כלום.</div>`;
   if (mode === 'end') h += `<p class="muted" style="margin:0">התחיל ${fmtDT(s.startAt)}, קריאה <span class="num">${fmtNum(s.startReading)}</span></p>`;
   if (showStart) h += `
     <label for="fStartR">קריאת המונה בהתחלה</label>
@@ -457,7 +503,7 @@ function openForm(mode, existing) {
     ${photoField('end')}
     <label for="fEndT">זמן ניתוק</label>
     <input id="fEndT" type="datetime-local" value="${toLocalInput(s.endAt || now)}">`;
-  h += `<label for="fNote">הערה (רשות)</label><input id="fNote" value="${esc(s.note || '')}" placeholder="למשל: השכן חיבר">
+  h += `<label for="fNote">הערה (רשות)</label><input id="fNote" value="${esc(s.note || '')}" placeholder="רשות">
     <div class="info" id="fInfo" hidden></div>
     <div class="err" id="fErr"></div>
     <div class="row" style="margin-top:6px"><button class="btn" value="save" id="fSave">שמירה</button><button class="btn secondary" value="cancel" formnovalidate>ביטול</button></div>
@@ -472,11 +518,11 @@ function openForm(mode, existing) {
     const er = showEnd ? parseNum(v('fEndR')) : null;
     const st = showStart ? new Date(v('fStartT')).getTime() : s.startAt;
     let msg = '', warn = false;
-    if (sr != null && er == null) {
+    if (showStart && sr != null && er == null) {
       const p = prevClosed(st || now, s.id);
       if (p) {
         const g = r2(sr - p.endReading);
-        if (g > 0) msg = `מאז הטעינה הקודמת (מונה ${fmtNum(p.endReading)}) נצרכו <b class="num">${fmtKwh(g)}</b> קוט״ש, כנראה על ידי השכן.`;
+        if (g > 0) msg = `מאז הטעינה הקודמת (מונה ${fmtNum(p.endReading)}) נצרכו <b class="num">${fmtKwh(g)}</b> קוט״ש, ${isNeighbor() ? 'כנראה בטעינות שלך' : `כנראה על ידי ${esc(ppl().neighbor)}`}.`;
         else if (g < 0) { msg = `הקריאה נמוכה ב-${fmtKwh(-g)} מקריאת הסיום הקודמת (${fmtNum(p.endReading)}). כדאי לבדוק.`; warn = true; }
         else msg = 'הקריאה זהה לסיום הטעינה הקודמת.';
       }
@@ -551,17 +597,24 @@ function askName(after) {
   const dlg = $('#dlg');
   dlg.innerHTML = `<form class="dlg" id="nf"><h2>ברוכים הבאים</h2>
     <p class="muted">איך לקרוא לטלפון הזה ברישומים? השם יופיע ליד כל טעינה שתירשם מכאן.</p>
-    <input id="nfName" placeholder="למשל: אני, אשתי, השכן" required>
+    <input id="nfName" placeholder="השם שלך" value="${esc(state.meta.name || '')}" required>
     <button class="btn" style="margin-top:14px">המשך</button></form>`;
-  $('#nf').onsubmit = e => { e.preventDefault(); const n = $('#nfName').value.trim(); if (!n) return; saveMeta({ name: n }); dlg.close(); render(); after && after(); };
+  $('#nf').onsubmit = e => {
+    e.preventDefault(); const n = $('#nfName').value.trim(); if (!n) return;
+    saveMeta({ name: n });
+    if (!isMember() && !config().ownerName) put({ ...config(), ownerName: n });
+    dlg.close(); render(); after && after();
+  };
   dlg.addEventListener('cancel', e => e.preventDefault(), { once: true });
   dlg.showModal();
 }
 
 /* ---------- actions ---------- */
 function normPhone(p) { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '972' + d.slice(1); return d; }
-function shareLink() {
-  const payload = btoa(unescape(encodeURIComponent(JSON.stringify({ u: state.meta.syncUrl, s: state.meta.secret || '' }))));
+function shareLink(kind) {
+  const c = config();
+  const n = kind === 'neighbor' ? c.neighborName : kind === 'family' ? c.familyName : '';
+  const payload = btoa(unescape(encodeURIComponent(JSON.stringify({ u: state.meta.syncUrl, s: state.meta.secret || '', r: 'm', k: kind || 'family', n: n || '' }))));
   return location.origin + location.pathname + '#join=' + payload;
 }
 function download(name, text) {
@@ -582,12 +635,18 @@ document.addEventListener('click', async e => {
   const go = e.target.closest('[data-go]');
   if (go) { e.preventDefault(); state.view = go.dataset.go; render(); return; }
   const item = e.target.closest('[data-id]');
-  if (item) { openForm('edit', state.records[item.dataset.id]); return; }
+  if (item) {
+    const s = state.records[item.dataset.id];
+    if (!canEdit(s)) return toast('אפשר לערוך רק טעינות שרשמת');
+    openForm('edit', s); return;
+  }
   const dr = e.target.closest('[data-delrate]');
   if (dr) { e.preventDefault(); if (confirm('למחוק את התעריף הזה?')) put({ ...state.records[dr.dataset.delrate], deleted: true }); return; }
-  if (e.target.closest('#badge')) { if (state.meta.syncUrl) { sync(); } else { state.view = 'settings'; render(); } return; }
+  if (e.target.closest('#badge')) { if (state.meta.syncUrl) { sync(); } else if (!isMember()) { state.view = 'settings'; render(); } return; }
   const act = e.target.closest('[data-act]'); if (!act) return;
   const a = act.dataset.act;
+  if (a === 'rename') { e.preventDefault(); askName(); return; }
+  if (isMember() && ['wa', 'copy', 'paid', 'addrate', 'savesync', 'share', 'csv'].includes(a)) return;
   if (a === 'start') { if (!state.meta.name) return askName(() => openForm('start')); openForm('start'); }
   if (a === 'end') openForm('end', openSession());
   if (a === 'new') openForm('new');
@@ -611,8 +670,11 @@ document.addEventListener('click', async e => {
     toast(state.meta.syncError ? 'הסנכרון נכשל' : state.meta.netFail ? 'אין חיבור לשרת – בדוק את הכתובת או את הרשת' : 'הסנכרון עובד ✓');
   }
   if (a === 'share') {
-    const link = shareLink();
-    const txt = `קישור לאפליקציית יומן הטעינה. פותחים אותו בכרום, בוחרים שם, ואז בתפריט ⋮ בוחרים "הוספה למסך הבית":\n${link}`;
+    const kind = act.dataset.kind;
+    const link = shareLink(kind);
+    const txt = kind === 'neighbor'
+      ? `היי, זה קישור לאפליקציה שבה רושמים את הטעינות של ${carOf()}. משתמשים בה רק כשאתה מחבר או מנתק את ${carOf()}. אחרי שפותחים את הקישור בכרום, בתפריט ⋮ בוחרים "הוספה למסך הבית":\n${link}`
+      : `קישור לאפליקציית יומן הטעינה. אחרי שפותחים אותו בכרום, בתפריט ⋮ בוחרים "הוספה למסך הבית":\n${link}`;
     if (navigator.share) { try { await navigator.share({ text: txt }); } catch (_) {} }
     else { try { await navigator.clipboard.writeText(txt); toast('הקישור הועתק'); } catch (_) { prompt('העתק את הקישור:', link); } }
   }
@@ -624,8 +686,9 @@ function handleJoin() {
   const m = location.hash.match(/^#join=(.+)$/);
   if (!m) return false;
   try {
-    const { u, s } = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
-    if (u) saveMeta({ syncUrl: u, secret: s, syncError: null });
+    const { u, s, k, n } = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+    // anyone joining by link gets the simple mode (no settings tab); only the owner's phone keeps settings
+    if (u) saveMeta({ syncUrl: u, secret: s, syncError: null, role: 'member', kind: k === 'neighbor' ? 'neighbor' : 'family', ...(n ? { name: n } : {}) });
   } catch (e) { toast('קישור ההצטרפות לא תקין'); }
   history.replaceState(null, '', location.pathname);
   return true;
@@ -634,6 +697,7 @@ load();
 const joined = handleJoin();
 render();
 if (!state.meta.name) askName(() => { if (joined) toast('מחובר לסנכרון ✓'); });
+else if (joined) toast(`שלום ${state.meta.name}, האפליקציה מוכנה ✓`);
 sync();
 setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (state.view === 'home') renderHome(); } }, 60000);
 window.addEventListener('online', () => sync());
