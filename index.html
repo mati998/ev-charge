@@ -114,7 +114,7 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 
 <script>
 'use strict';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const $ = s => document.querySelector(s);
 const LS = 'evlog:';
 const DEFAULT_RATE = { id: 'rate-default', type: 'rate', from: '2000-01-01', base: 0.67, feePct: 1.5, vatPct: 18, updatedAt: 1 };
@@ -136,6 +136,7 @@ function save() {
 }
 function put(rec) {
   rec.updatedAt = Date.now();
+  rec.lastBy = state.meta.name || '';
   rec.dirty = true;
   state.records[rec.id] = rec;
   save(); render(); scheduleSync();
@@ -243,6 +244,7 @@ function scheduleSync(delay = 600) { clearTimeout(syncTimer); syncTimer = setTim
 async function api(payload) {
   const res = await fetch(state.meta.syncUrl, {
     method: 'POST', redirect: 'follow',
+    signal: AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined, // weak signal in the garage: don't hang
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ ...payload, secret: state.meta.secret || '' })
   });
@@ -265,16 +267,20 @@ async function sync() {
       s.photos[p.slot] = { ...(s.photos[p.slot] || {}), id: p.id, url: j.url };
       s.updatedAt = Date.now(); s.dirty = true;
     }
-    const dirty = Object.values(state.records).filter(r => r.dirty).map(({ dirty, ...r }) => r);
+    // baseAt = the server version this phone last saw; the server uses it to merge by date and time
+    const dirty = Object.values(state.records).filter(r => r.dirty).map(({ dirty, srvAt, ...r }) => ({ ...r, baseAt: srvAt || 0 }));
+    const sent = new Map(dirty.map(r => [r.id, r.updatedAt]));
     const j = await api({ action: 'sync', records: dirty });
     for (const r of j.records) {
       const l = state.records[r.id];
-      if (!l || !l.dirty || r.updatedAt >= l.updatedAt) state.records[r.id] = r;
+      // the server's version wins unless this phone changed the record again while the sync was running
+      const changedMeanwhile = l && l.dirty && (!sent.has(r.id) || l.updatedAt !== sent.get(r.id));
+      if (!changedMeanwhile) state.records[r.id] = { ...r, srvAt: r.updatedAt };
     }
     saveMeta({ lastSync: Date.now(), syncError: null, netFail: false });
   } catch (e) {
     // TypeError = the request never reached the server (no signal) – not a real error
-    if (e instanceof TypeError) saveMeta({ netFail: true });
+    if (e instanceof TypeError || e.name === 'AbortError' || e.name === 'TimeoutError') saveMeta({ netFail: true });
     else saveMeta({ syncError: String(e.message || e), netFail: false });
   }
   syncing = false;
@@ -317,6 +323,8 @@ function renderHome() {
   const k = monthKey(Date.now());
   const ms = monthSessions(k), t = totals(ms);
   let h = '';
+  const cf = openConflicts();
+  if (cf.length && !isMember()) h += `<div class="note warn" style="cursor:pointer" data-act="conflicts">⚠️ ${cf.length === 1 ? 'שינוי אחד לא נשמר כי הוא הגיע' : `${cf.length} שינויים לא נשמרו כי הם הגיעו`} מטלפון לא מעודכן. <u>לבדיקה</u></div>`;
   if (!state.meta.syncUrl) h += `<div class="note warn">הסנכרון עוד לא הוגדר, ולכן הנתונים נשמרים רק בטלפון הזה. <a href="#" data-go="settings">להגדרה</a></div>`;
   if (o) {
     h += `<div class="card status busy">
@@ -384,9 +392,12 @@ function summaryText(k) {
 }
 function renderSummary() {
   const months = [...new Set([monthKey(Date.now()), ...closed().map(s => monthKey(s.startAt))])].sort().reverse();
+  // opens on last month until it's marked paid, then on the current month; any month can be picked from the list
   if (!state.summaryMonth || !months.includes(state.summaryMonth)) {
-    const now = new Date(); const prev = monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-    state.summaryMonth = months.includes(prev) && now.getDate() <= 10 ? prev : months[0];
+    const now = new Date(), prev = monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    const p = state.records['pay-' + prev];
+    const prevUnpaid = monthSessions(prev).length > 0 && !(p && !p.deleted);
+    state.summaryMonth = prevUnpaid ? prev : monthKey(Date.now());
   }
   const k = state.summaryMonth, ms = monthSessions(k), t = totals(ms);
   const paid = state.records['pay-' + k];
@@ -406,7 +417,7 @@ function renderSummary() {
   <div class="card"><div class="card-title">ההודעה ל${esc(ppl().neighbor)}</div><pre class="msg">${esc(summaryText(k))}</pre>
     <div class="row"><button class="btn" data-act="wa">שליחה בוואטסאפ</button><button class="btn secondary" data-act="copy">העתקה</button></div>
   </div>
-  <button class="btn ${isPaid ? 'secondary' : ''}" data-act="paid">${isPaid ? `שולם ב-${fmtD(paid.paidAt)}, לביטול הסימון` : 'סימון החודש כשולם'}</button>`}`;
+  <button class="btn ${isPaid ? 'secondary' : ''}" data-act="paid">${isPaid ? `${monthName(k)} שולם ב-${fmtD(paid.paidAt)}, לביטול הסימון` : `סימון ${monthName(k)} כשולם`}</button>`}`;
   $('#view-summary').innerHTML = h;
   $('#monthSel').onchange = e => { state.summaryMonth = e.target.value; renderSummary(); };
 }
@@ -491,6 +502,9 @@ function openForm(mode, existing) {
   let h = `<form class="dlg" method="dialog" id="sf"><h2>${title}</h2>`;
   if (isNeighbor() && (mode === 'start' || mode === 'new')) h += `<div class="info warn" style="margin-top:8px">⚠️ שים לב: הטעינה נרשמת על <b>${esc(carOf())}</b>, והם משלמים עליה. אם אתה טוען את הרכב שלך, לא צריך לרשום כלום.</div>`;
   if (mode === 'end') h += `<p class="muted" style="margin:0">התחיל ${fmtDT(s.startAt)}, קריאה <span class="num">${fmtNum(s.startReading)}</span></p>`;
+  const stale = state.meta.syncUrl && (!state.meta.lastSync || now - state.meta.lastSync > 3600e3);
+  if (stale && (mode === 'start' || mode === 'end')) h += `<div class="info warn" style="margin-top:8px">⚠️ הטלפון לא מעודכן${state.meta.lastSync ? ` מאז ${fmtDT(state.meta.lastSync)}` : ''}. ${mode === 'end' ? 'ייתכן שהטעינה הזו כבר הסתיימה בטלפון אחר. ' : ''}אפשר לשמור, והסנכרון ישייך את הרישום לפי התאריך והשעה כשתהיה רשת.</div>`;
+  if (mode === 'end' && now - s.startAt > 24 * 3600e3) h += `<div class="info warn" style="margin-top:8px">⚠️ הטעינה הזו פתוחה כבר ${Math.floor((now - s.startAt) / 3600e3)} שעות. לבדוק שזו הטעינה הנכונה.</div>`;
   if (showStart) h += `
     <label for="fStartR">קריאת המונה בהתחלה</label>
     <input id="fStartR" class="big" inputmode="decimal" autocomplete="off" value="${s.startReading ?? ''}" placeholder="${(() => { const p = closed().pop(); return p ? fmtNum(p.endReading).replace(/,/g, '') : ''; })()}">
@@ -573,6 +587,9 @@ function openForm(mode, existing) {
         if (er < s.startReading) return err('קריאת הסיום נמוכה מקריאת ההתחלה');
         const et = new Date(v('fEndT')).getTime();
         if (!isFinite(et) || et < s.startAt) return err('זמן הניתוק צריך להיות אחרי זמן החיבור');
+        // a later charge already started below this reading -> this end probably belongs to another charge
+        const later = sessions().find(x => x.id !== s.id && x.startAt > s.startAt && x.startReading < er);
+        if (later && !confirm(`הקריאה ${fmtNum(er)} גבוהה מהתחלת הטעינה של ${fmtDT(later.startAt)} (${fmtNum(later.startReading)}).\nייתכן שזו טעינה אחרת. לשמור בכל זאת?`)) return;
         s.endReading = er; s.endAt = et;
         if (!s.endBy) s.endBy = name;
       }
@@ -591,6 +608,40 @@ function openForm(mode, existing) {
   if (del) del.onclick = () => { if (confirm('למחוק את הטעינה הזאת?')) { put({ ...s, deleted: true }); dlg.close(); toast('נמחק'); } };
   dlg.showModal();
   const first = dlg.querySelector('input.big'); if (first && mode !== 'edit') setTimeout(() => first.focus(), 50);
+}
+
+/* ---------- conflicts (kept by the server when an out-of-date phone's change couldn't be placed) ---------- */
+const openConflicts = () => Object.values(state.records).filter(r => r.type === 'conflict' && !r.resolved && !r.deleted).sort((a, b) => a.at - b.at);
+function conflictText(c) {
+  const by = esc(who(c.by) || 'מישהו');
+  const when = fmtDT(c.sessionStartAt);
+  const t = c.tried || {}, x = c.existing || {};
+  if (c.reason === 'already-ended')
+    return `${by} ניסה/תה לסיים את הטעינה שהתחילה ב-${when} עם קריאה <b class="num">${fmtNum(t.endReading)}</b>${t.endAt ? ` (${fmtDT(t.endAt)})` : ''}, אבל היא כבר הסתיימה עם קריאה <b class="num">${fmtNum(x.endReading)}</b>${x.endBy ? ` על ידי ${esc(who(x.endBy))}` : ''}. הקריאה של ${by} לא נשמרה.`;
+  if (c.reason === 'end-moved')
+    return `הסיום של ${by} (קריאה ${fmtNum(t.endReading)}) שויך לטעינה שהתחילה ב-${when}, לפי השעה.`;
+  return `${by} שינה/תה את הטעינה שהתחילה ב-${when} מטלפון לא מעודכן, ובינתיים היא כבר השתנתה. השינוי לא נשמר${t.deleted ? ' (מחיקה)' : t.endReading != null ? ` (קריאת סיום ${fmtNum(t.endReading)})` : ''}.`;
+}
+function showConflicts() {
+  const list = openConflicts();
+  const dlg = $('#dlg');
+  if (!list.length) { dlg.close(); render(); return; }
+  dlg.innerHTML = `<div class="dlg"><h2>שינויים שלא נשמרו</h2>
+    <p class="muted">הם הגיעו מטלפון שלא היה מעודכן. הנתונים הקיימים לא שונו. אם השינוי היה נכון, פותחים את הטעינה ומתקנים ידנית.</p>
+    ${list.map(c => `<div class="card" style="margin:10px 0 0;padding:12px">
+      <div style="font-size:15px">${conflictText(c)}</div>
+      <div class="row" style="margin-top:10px">
+        ${state.records[c.sessionId] && !state.records[c.sessionId].deleted ? `<button class="btn small secondary" type="button" data-cf-open="${esc(c.sessionId)}">פתיחת הטעינה</button>` : ''}
+        <button class="btn small" type="button" data-cf-done="${esc(c.id)}">טופל</button>
+      </div></div>`).join('')}
+    <button class="btn secondary" type="button" style="margin-top:14px" data-cf-close>סגירה</button></div>`;
+  dlg.onclick = e => {
+    const d = e.target.closest('[data-cf-done]'), o = e.target.closest('[data-cf-open]');
+    if (d) { put({ ...state.records[d.dataset.cfDone], resolved: true }); showConflicts(); }
+    else if (o) { dlg.onclick = null; dlg.close(); openForm('edit', state.records[o.dataset.cfOpen]); }
+    else if (e.target.closest('[data-cf-close]')) { dlg.onclick = null; dlg.close(); }
+  };
+  if (!dlg.open) dlg.showModal();
 }
 
 function askName(after) {
@@ -646,15 +697,28 @@ document.addEventListener('click', async e => {
   const act = e.target.closest('[data-act]'); if (!act) return;
   const a = act.dataset.act;
   if (a === 'rename') { e.preventDefault(); askName(); return; }
+  if (a === 'conflicts') { showConflicts(); return; }
   if (isMember() && ['wa', 'copy', 'paid', 'addrate', 'savesync', 'share', 'csv'].includes(a)) return;
   if (a === 'start') { if (!state.meta.name) return askName(() => openForm('start')); openForm('start'); }
-  if (a === 'end') openForm('end', openSession());
+  if (a === 'end') {
+    // get the latest state first, so the right charge is ended
+    if (state.meta.syncUrl && navigator.onLine) { toast('מעדכן…'); await sync(); }
+    const o = openSession();
+    if (!o) { toast('אין טעינה פתוחה, כנראה שהיא כבר הסתיימה'); render(); return; }
+    openForm('end', o);
+  }
   if (a === 'new') openForm('new');
   if (a === 'wa') { const p = normPhone(config().neighborPhone); window.open(`https://wa.me/${p}?text=${encodeURIComponent(summaryText(state.summaryMonth))}`, '_blank'); }
   if (a === 'copy') { try { await navigator.clipboard.writeText(summaryText(state.summaryMonth)); toast('הועתק'); } catch (_) { toast('לא הצלחתי להעתיק'); } }
   if (a === 'paid') {
-    const id = 'pay-' + state.summaryMonth, cur = state.records[id];
-    put(cur && !cur.deleted ? { ...cur, deleted: true } : { id, type: 'payment', month: state.summaryMonth, paidAt: Date.now(), deleted: false });
+    const m = state.summaryMonth, id = 'pay-' + m, cur = state.records[id];
+    const marking = !(cur && !cur.deleted);
+    if (marking) {
+      // paid -> move on to the current month
+      state.summaryMonth = monthKey(Date.now());
+      put({ id, type: 'payment', month: m, paidAt: Date.now(), deleted: false });
+      toast(`${monthName(m)} סומן כשולם ✓`);
+    } else put({ ...cur, deleted: true });
   }
   if (a === 'addrate') {
     const from = $('#rFrom').value, base = parseNum($('#rBase').value), fee = parseNum($('#rFee').value), vat = parseNum($('#rVat').value);
