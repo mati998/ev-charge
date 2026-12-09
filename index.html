@@ -89,6 +89,25 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 .fab:active{transform:scale(.97)}
 .toast{position:fixed;bottom:calc(146px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
+.est{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--card);font-size:14px;line-height:1.5}
+.est b{font-variant-numeric:tabular-nums}
+.late{margin-top:8px;font-weight:600;color:var(--danger);font-size:15px}
+details.more{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:0 12px}
+details.more summary{cursor:pointer;padding:11px 0;color:var(--accent);font-size:15px;list-style:none}
+details.more summary::before{content:'+ '}
+details.more[open] summary::before{content:'− '}
+details.more label{margin-top:0}
+details.more .muted{margin:8px 0 12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+input.ocr{outline:2px solid var(--accent);outline-offset:0}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart .bar{fill:var(--accent);opacity:.32}
+.chart .bar.sel{opacity:1}
+.chart .col{cursor:pointer}
+.chart text{fill:var(--muted);font-size:10px;font-family:inherit}
+.chart text.val{fill:var(--text);font-size:11px;font-weight:600}
+.chart .base{stroke:var(--line);stroke-width:1}
+.save b{color:var(--free)}
 </style>
 </head>
 <body>
@@ -114,7 +133,7 @@ body{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
 
 <script>
 'use strict';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const $ = s => document.querySelector(s);
 const LS = 'evlog:';
 const DEFAULT_RATE = { id: 'rate-default', type: 'rate', from: '2000-01-01', base: 0.67, feePct: 1.5, vatPct: 18, updatedAt: 1 };
@@ -237,6 +256,61 @@ function neighborUseIn(k) {
   }
   return r2(sum);
 }
+const prevMonthKey = () => { const n = new Date(); return monthKey(new Date(n.getFullYear(), n.getMonth() - 1, 1)); };
+const isPaidMonth = k => { const p = state.records['pay-' + k]; return !!(p && !p.deleted); };
+
+/* ---------- car: estimates, efficiency, savings ---------- */
+const CHARGE_LOSS = 0.9;          // share of the metered energy that reaches the battery
+const DEFAULT_PER100 = 17;        // kWh per 100 km, until odometer readings give the real figure
+function carCfg() {
+  const c = config(), n = (v, d) => { const x = parseNum(v); return x != null && x > 0 ? x : d; };
+  return { battery: n(c.batteryKwh, 60), charger: n(c.chargerKw, 7), target: n(c.targetPct, 80), fuel: n(c.fuelPrice, 7.5), kmpl: n(c.kmPerL, 14) };
+}
+// with the battery % at the start: how much will go in, what it costs, and when it should reach the target
+function estimate(s) {
+  if (s.batteryPct == null) return null;
+  const k = carCfg();
+  if (s.batteryPct >= k.target) return null;
+  const kwh = r2(k.battery * (k.target - s.batteryPct) / 100 / CHARGE_LOSS);
+  const price = s.rate ? s.rate.price : rateFor(s.startAt).price;
+  return { kwh, cost: kwh * price, endAt: s.startAt + kwh / k.charger * 3600e3, target: k.target };
+}
+// consumption from odometer readings: km between two readings vs. the kWh charged in between
+function efficiency() {
+  const list = closed(), withOdo = list.filter(s => s.odo != null);
+  let km = 0, kwh = 0, cost = 0;
+  for (let i = 1; i < withOdo.length; i++) {
+    const a = withOdo[i - 1], b = withOdo[i], d = b.odo - a.odo;
+    if (d <= 0 || d > 5000) continue; // typo or a very long gap: skip
+    const t = totals(list.filter(s => s.startAt >= a.startAt && s.startAt < b.startAt));
+    km += d; kwh += t.kwh; cost += t.cost;
+  }
+  return km ? { km, per100: kwh / km * 100, perKm: cost / km } : null;
+}
+function monthStats(k) {
+  const cfg = carCfg(), t = totals(monthSessions(k)), eff = efficiency();
+  const per100 = eff ? eff.per100 : DEFAULT_PER100;
+  const km = t.kwh / per100 * 100;
+  const gas = km / cfg.kmpl * cfg.fuel;
+  return { t, eff, km, gas, saved: gas - t.cost };
+}
+// readings that look wrong (typo, wrong charge) – shown while typing and confirmed on save
+function readingChecks(sr, er, st, sid, gap = true) {
+  const out = [];
+  if (gap && sr != null) {
+    const p = prevClosed(st || Date.now(), sid);
+    if (p) {
+      const g = sr - p.endReading;
+      if (g < 0) out.push(`קריאת ההתחלה נמוכה מהסיום הקודם (${fmtNum(p.endReading)})`);
+      else if (g > 300) out.push(`קפיצה של ${fmtKwh(g)} קוט״ש מאז הסיום הקודם (${fmtNum(p.endReading)})`);
+    }
+  }
+  if (sr != null && er != null && er >= sr) {
+    const k = er - sr, lim = Math.max(80, carCfg().battery * 1.25);
+    if (k > lim) out.push(`${fmtKwh(k)} קוט״ש בטעינה אחת, יותר ממה שנכנס לסוללה`);
+  }
+  return out;
+}
 
 /* ---------- sync ---------- */
 let syncing = false, syncTimer = null;
@@ -326,11 +400,18 @@ function renderHome() {
   const cf = openConflicts();
   if (cf.length && !isMember()) h += `<div class="note warn" style="cursor:pointer" data-act="conflicts">⚠️ ${cf.length === 1 ? 'שינוי אחד לא נשמר כי הוא הגיע' : `${cf.length} שינויים לא נשמרו כי הם הגיעו`} מטלפון לא מעודכן. <u>לבדיקה</u></div>`;
   if (!state.meta.syncUrl) h += `<div class="note warn">הסנכרון עוד לא הוגדר, ולכן הנתונים נשמרים רק בטלפון הזה. <a href="#" data-go="settings">להגדרה</a></div>`;
+  const pm = prevMonthKey();
+  if (!isMember() && monthSessions(pm).length && !isPaidMonth(pm))
+    h += `<div class="note" style="cursor:pointer" data-go="summary">💸 ${monthName(pm)}: <b class="num">${fmtILS(totals(monthSessions(pm)).cost)}</b> ל${esc(ppl().neighbor)}, עוד לא סומן כשולם. <u>לסיכום</u></div>`;
   if (o) {
+    const est = estimate(o), hrs = (Date.now() - o.startAt) / 3600e3;
+    const when = ts => dayStr(ts) === dayStr(Date.now()) ? fmtTime(ts) : fmtDT(ts);
     h += `<div class="card status busy">
       <div class="st-label"><span class="dot"></span>העמדה תפוסה, יש טעינה פתוחה</div>
       <div class="st-main">${esc(who(o.startBy) || 'מישהו')} חיבר/ה ${ago(o.startAt)}</div>
       <div class="st-sub">התחלה ${fmtDT(o.startAt)} · קריאת מונה <span class="num">${fmtNum(o.startReading)}</span></div>
+      ${est ? `<div class="est">🔋 <b>${fmtNum(o.batteryPct)}%</b> ← <b>${est.target}%</b> · ${est.endAt > Date.now() ? `צפי סיום בערך <b>${when(est.endAt)}</b>` : 'כנראה כבר הגיע ליעד'}<br><span class="muted">כ-<b>${fmtKwh(est.kwh)}</b> קוט״ש · כ-<b>${fmtILS(est.cost)}</b></span></div>` : ''}
+      ${hrs >= 14 ? `<div class="late">⏰ פתוחה כבר ${Math.floor(hrs)} שעות. לא לשכוח לסיים</div>` : ''}
     </div>
     <button class="btn" data-act="end">סיימתי לטעון</button>`;
   } else {
@@ -394,10 +475,8 @@ function renderSummary() {
   const months = [...new Set([monthKey(Date.now()), ...closed().map(s => monthKey(s.startAt))])].sort().reverse();
   // opens on last month until it's marked paid, then on the current month; any month can be picked from the list
   if (!state.summaryMonth || !months.includes(state.summaryMonth)) {
-    const now = new Date(), prev = monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-    const p = state.records['pay-' + prev];
-    const prevUnpaid = monthSessions(prev).length > 0 && !(p && !p.deleted);
-    state.summaryMonth = prevUnpaid ? prev : monthKey(Date.now());
+    const prev = prevMonthKey();
+    state.summaryMonth = monthSessions(prev).length > 0 && !isPaidMonth(prev) ? prev : monthKey(Date.now());
   }
   const k = state.summaryMonth, ms = monthSessions(k), t = totals(ms);
   const paid = state.records['pay-' + k];
@@ -417,9 +496,45 @@ function renderSummary() {
   <div class="card"><div class="card-title">ההודעה ל${esc(ppl().neighbor)}</div><pre class="msg">${esc(summaryText(k))}</pre>
     <div class="row"><button class="btn" data-act="wa">שליחה בוואטסאפ</button><button class="btn secondary" data-act="copy">העתקה</button></div>
   </div>
-  <button class="btn ${isPaid ? 'secondary' : ''}" data-act="paid">${isPaid ? `${monthName(k)} שולם ב-${fmtD(paid.paidAt)}, לביטול הסימון` : `סימון ${monthName(k)} כשולם`}</button>`}`;
+  <button class="btn ${isPaid ? 'secondary' : ''}" data-act="paid">${isPaid ? `${monthName(k)} שולם ב-${fmtD(paid.paidAt)}, לביטול הסימון` : `סימון ${monthName(k)} כשולם`}</button>`}
+  ${isNeighbor() ? '' : savingsCard(k) + chartCard(k)}`;
   $('#view-summary').innerHTML = h;
   $('#monthSel').onchange = e => { state.summaryMonth = e.target.value; renderSummary(); };
+}
+
+function savingsCard(k) {
+  const m = monthStats(k), cfg = carCfg();
+  if (!m.t.kwh) return '';
+  return `<div class="card save" style="margin-top:14px"><div class="card-title">כמה זה משתלם · ${monthName(k)}</div>
+    <div class="stats">
+      <div><b class="num">${fmtILS(m.saved)}</b><span>חיסכון מול בנזין</span></div>
+      <div><b class="num">${m.eff ? '₪' + m.eff.perKm.toFixed(2) : '—'}</b><span>עלות לק״מ</span></div>
+      <div><b class="num">${m.eff ? fmtKwh(m.eff.per100) : '—'}</b><span>קוט״ש ל-100 ק״מ</span></div>
+    </div>
+    <p class="muted" style="margin:12px 0 0">כ-${Math.round(m.km).toLocaleString('he-IL')} ק״מ החודש. ברכב בנזין (${fmtNum(cfg.kmpl)} ק״מ לליטר, ₪${fmtNum(cfg.fuel)} לליטר) זה היה עולה כ-<b class="num">${fmtILS(m.gas)}</b>.
+    ${m.eff ? '' : '<br>זו הערכה. כדי לקבל את הנתונים המדויקים, רושמים את הק״מ ברכב בהתחלת טעינה, תחת "עוד פרטים".'}</p></div>`;
+}
+// last 12 months, one bar per month (single series: no legend; the selected month gets its value label)
+function chartCard(sel) {
+  const now = new Date(), ks = [];
+  for (let i = 11; i >= 0; i--) ks.push(monthKey(new Date(now.getFullYear(), now.getMonth() - i, 1)));
+  const vals = ks.map(k => totals(monthSessions(k)).cost);
+  const used = vals.filter(v => v > 0);
+  if (used.length < 2) return '';
+  const max = Math.max(...vals), W = 336, H = 150, top = 22, bot = 22, cw = W / 12, bw = 16;
+  const ph = H - top - bot;
+  const cols = ks.map((k, i) => {
+    const v = vals[i], h = v ? Math.max(4, v / max * ph) : 0, x = i * cw + (cw - bw) / 2, y = H - bot - h;
+    const [yy, mm] = k.split('-').map(Number);
+    const lbl = new Date(yy, mm - 1, 1).toLocaleDateString('he-IL', { month: 'short' }).replace('׳', '');
+    const bar = h ? `<path class="bar${k === sel ? ' sel' : ''}" d="M${x} ${H - bot}V${y + 4}q0-4 4-4h${bw - 8}q4 0 4 4V${H - bot}z"/>` : '';
+    const val = k === sel && v ? `<text class="val" x="${x + bw / 2}" y="${y - 6}" text-anchor="middle">₪${Math.round(v)}</text>` : '';
+    return `<g ${v ? `class="col" data-month="${k}"` : ''}><title>${monthName(k)}: ${fmtILS(v)}</title><rect x="${i * cw}" y="0" width="${cw}" height="${H}" fill="transparent"/>${bar}${val}<text x="${i * cw + cw / 2}" y="${H - 6}" text-anchor="middle">${lbl}</text></g>`;
+  }).join('');
+  const avg = used.reduce((a, b) => a + b, 0) / used.length;
+  return `<div class="card chart"><div class="card-title">עלות לפי חודש</div>
+    <svg viewBox="0 0 ${W} ${H}" direction="ltr" role="img" aria-label="עלות הטעינה ב-12 החודשים האחרונים">${cols}<line class="base" x1="0" x2="${W}" y1="${H - bot}" y2="${H - bot}"/></svg>
+    <p class="muted" style="margin:8px 0 0">ממוצע חודשי <b class="num">${fmtILS(avg)}</b> · לחיצה על עמודה מציגה את החודש</p></div>`;
 }
 
 function renderSettings() {
@@ -451,6 +566,18 @@ function renderSettings() {
     <p class="muted" style="margin-bottom:0">אצל השכן כתוב "הרכב של ${esc(ppl().surname || '…')}", וגם ברשימת הטעינות שלו מופיע שם המשפחה במקום השמות הפרטיים. אצלך ואצל אשתך מופיעים השמות הפרטיים.</p>
     <label for="nPhone">מספר הוואטסאפ של השכן, לשליחת הסיכום (רשות)</label>
     <input id="nPhone" data-cfg="neighborPhone" inputmode="tel" dir="ltr" value="${esc(cfg.neighborPhone || '')}" placeholder="05X-XXXXXXX">
+  </div>
+  <div class="card"><div class="card-title">הרכב</div>
+    <p class="muted" style="margin:0">לצפי סיום הטעינה ולהשוואה לבנזין. אם לא בטוחים, אפשר להשאיר את ברירת המחדל.</p>
+    <div class="grid3">
+      <div><label for="cBat">סוללה, קוט״ש</label><input id="cBat" data-cfg="batteryKwh" inputmode="decimal" value="${esc(cfg.batteryKwh || '')}" placeholder="60"></div>
+      <div><label for="cKw">הספק העמדה, קו״ט</label><input id="cKw" data-cfg="chargerKw" inputmode="decimal" value="${esc(cfg.chargerKw || '')}" placeholder="7"></div>
+      <div><label for="cTgt">טוענים עד %</label><input id="cTgt" data-cfg="targetPct" inputmode="numeric" value="${esc(cfg.targetPct || '')}" placeholder="80"></div>
+    </div>
+    <div class="grid2">
+      <div><label for="cFuel">ליטר בנזין, ₪</label><input id="cFuel" data-cfg="fuelPrice" inputmode="decimal" value="${esc(cfg.fuelPrice || '')}" placeholder="7.5"></div>
+      <div><label for="cKmpl">רכב בנזין, ק״מ לליטר</label><input id="cKmpl" data-cfg="kmPerL" inputmode="decimal" value="${esc(cfg.kmPerL || '')}" placeholder="14"></div>
+    </div>
   </div>
   <div class="card"><div class="card-title">סנכרון בין הטלפונים</div>
     <label for="sUrl" style="margin-top:0">כתובת הסקריפט (Web app URL)</label>
@@ -492,13 +619,50 @@ async function compress(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
+// picks the meter reading out of the text Google found in the photo: the number closest to what's expected
+function pickReading(text, expected) {
+  const nums = (String(text).replace(/[Oo]/g, '0').match(/\d+(?:[.,]\d+)?/g) || []).map(x => parseFloat(x.replace(',', '.'))).filter(n => n >= 10);
+  const cands = [];
+  nums.forEach(n => { cands.push(n); if (Number.isInteger(n) && n >= 1000) cands.push(n / 10, n / 100); }); // decimals shown without a dot
+  if (!cands.length) return null;
+  if (expected == null || !isFinite(expected)) return nums.sort((a, b) => String(b).length - String(a).length)[0];
+  // a reading below the expected one is less likely than one a bit above it
+  const best = cands.map(n => ({ n, d: n >= expected ? n - expected : (expected - n) * 3 })).sort((a, b) => a.d - b.d)[0];
+  return best.d <= 400 ? r2(best.n) : null;
+}
+async function readMeter(slot, dataUrl, expected) {
+  const info = $(`[data-pinfo="${slot}"]`), inp = $(slot === 'start' ? '#fStartR' : '#fEndR');
+  if (!info || !inp || !state.meta.syncUrl || !navigator.onLine) return;
+  info.textContent = 'קורא את המספר מהתמונה…';
+  try {
+    const j = await api({ action: 'ocr', data: dataUrl.split(',')[1] });
+    if (!document.body.contains(inp)) return; // form closed meanwhile
+    const n = pickReading(j.text || '', expected);
+    if (n == null) { info.textContent = 'צולם ✓ · לא הצלחתי לקרוא את המספר, צריך להקליד'; return; }
+    const typed = parseNum(inp.value);
+    if (inp.value.trim() === '') {
+      inp.value = n; inp.classList.add('ocr'); inp.dispatchEvent(new Event('input'));
+      inp.classList.add('ocr');
+      info.innerHTML = `זוהה <b class="num">${fmtNum(n)}</b>, לבדוק שזה נכון`;
+    } else if (typed === n) info.textContent = 'צולם ✓ · תואם לתמונה';
+    else {
+      info.innerHTML = `בתמונה: <b class="num">${fmtNum(n)}</b> · <a href="#" data-use>להשתמש בזה</a>`;
+      info.querySelector('[data-use]').onclick = e => { e.preventDefault(); inp.value = n; inp.dispatchEvent(new Event('input')); info.textContent = 'עודכן ✓'; };
+    }
+  } catch (e) {
+    if (document.body.contains(info)) info.textContent = /פעולה לא מוכרת/.test(e.message) ? 'צולם ✓' : 'צולם ✓ · הקריאה מהתמונה לא הצליחה';
+  }
+}
+
 function openForm(mode, existing) {
   // mode: start | end | edit | new
   const s = existing ? JSON.parse(JSON.stringify(existing)) : { id: uid(), type: 'session' };
   const showStart = mode !== 'end', showEnd = mode !== 'start';
   const title = { start: 'התחלת טעינה', end: 'סיום טעינה', edit: 'עריכת טעינה', new: 'הוספת טעינה ידנית' }[mode];
   const now = Date.now();
-  const photoField = slot => `<div class="photo-btn"><label class="btn small secondary" style="margin:0">צילום המונה<input type="file" accept="image/*" capture="environment" data-photo="${slot}" hidden></label><img data-thumb="${slot}" hidden alt=""><span class="muted" data-pinfo="${slot}">${s.photos && s.photos[slot] ? (s.photos[slot].url ? `<a href="${esc(s.photos[slot].url)}" target="_blank" rel="noopener">תמונה שמורה</a>` : 'תמונה ממתינה להעלאה') : 'רשות'}</span></div>`;
+  const photoField = slot => `<div class="photo-btn"><label class="btn small secondary" style="margin:0">📷 צילום המונה<input type="file" accept="image/*" capture="environment" data-photo="${slot}" hidden></label><img data-thumb="${slot}" hidden alt=""><span class="muted" data-pinfo="${slot}">${s.photos && s.photos[slot] ? (s.photos[slot].url ? `<a href="${esc(s.photos[slot].url)}" target="_blank" rel="noopener">תמונה שמורה</a>` : 'תמונה ממתינה להעלאה') : state.meta.syncUrl ? 'המספר יתמלא מהתמונה' : 'רשות'}</span></div>`;
+  const showExtra = showStart && !isNeighbor();
+  const lastOdo = (() => { const p = sessions().filter(x => x.odo != null && x.id !== s.id).pop(); return p ? p.odo : ''; })();
   let h = `<form class="dlg" method="dialog" id="sf"><h2>${title}</h2>`;
   if (isNeighbor() && (mode === 'start' || mode === 'new')) h += `<div class="info warn" style="margin-top:8px">⚠️ שים לב: הטעינה נרשמת על <b>${esc(carOf())}</b>, והם משלמים עליה. אם אתה טוען את הרכב שלך, לא צריך לרשום כלום.</div>`;
   if (mode === 'end') h += `<p class="muted" style="margin:0">התחיל ${fmtDT(s.startAt)}, קריאה <span class="num">${fmtNum(s.startReading)}</span></p>`;
@@ -510,7 +674,13 @@ function openForm(mode, existing) {
     <input id="fStartR" class="big" inputmode="decimal" autocomplete="off" value="${s.startReading ?? ''}" placeholder="${(() => { const p = closed().pop(); return p ? fmtNum(p.endReading).replace(/,/g, '') : ''; })()}">
     ${photoField('start')}
     <label for="fStartT">זמן חיבור</label>
-    <input id="fStartT" type="datetime-local" value="${toLocalInput(s.startAt || now)}">`;
+    <input id="fStartT" type="datetime-local" value="${toLocalInput(s.startAt || now)}">
+    ${showExtra ? `<details class="more" ${s.odo != null || s.batteryPct != null ? 'open' : ''}><summary>עוד פרטים (רשות)</summary>
+      <div class="grid2">
+        <div><label for="fPct">סוללה עכשיו, %</label><input id="fPct" inputmode="numeric" autocomplete="off" value="${s.batteryPct ?? ''}"></div>
+        <div><label for="fOdo">ק״מ ברכב</label><input id="fOdo" inputmode="numeric" autocomplete="off" value="${s.odo ?? ''}" placeholder="${lastOdo}"></div>
+      </div>
+      <p class="muted">האחוז נותן צפי מתי הטעינה תסתיים. הק״מ נותן עלות לק״מ וצריכה מדויקת.</p></details>` : ''}`;
   if (showEnd) h += `
     <label for="fEndR">קריאת המונה בסיום${mode === 'new' || mode === 'edit' ? ' (ריק, אם הטעינה עדיין פתוחה)' : ''}</label>
     <input id="fEndR" class="big" inputmode="decimal" autocomplete="off" value="${s.endReading ?? ''}">
@@ -537,8 +707,7 @@ function openForm(mode, existing) {
       if (p) {
         const g = r2(sr - p.endReading);
         if (g > 0) msg = `מאז הטעינה הקודמת (מונה ${fmtNum(p.endReading)}) נצרכו <b class="num">${fmtKwh(g)}</b> קוט״ש, ${isNeighbor() ? 'כנראה בטעינות שלך' : `כנראה על ידי ${esc(ppl().neighbor)}`}.`;
-        else if (g < 0) { msg = `הקריאה נמוכה ב-${fmtKwh(-g)} מקריאת הסיום הקודמת (${fmtNum(p.endReading)}). כדאי לבדוק.`; warn = true; }
-        else msg = 'הקריאה זהה לסיום הטעינה הקודמת.';
+        else if (g === 0) msg = 'הקריאה זהה לסיום הטעינה הקודמת.';
       }
     }
     if (sr != null && er != null) {
@@ -546,6 +715,8 @@ function openForm(mode, existing) {
       if (k < 0) { msg = 'קריאת הסיום נמוכה מקריאת ההתחלה.'; warn = true; }
       else { const rt = s.rate || rateFor(st || now); msg = `נטענו <b class="num">${fmtKwh(k)}</b> קוט״ש · עלות <b class="num">${fmtILS(k * rt.price)}</b> <span class="muted">(₪${rt.price.toFixed(3)} לקוט״ש)</span>`; }
     }
+    const chk = readingChecks(sr, er, st, s.id, showStart);
+    if (chk.length) { msg = `⚠️ ${chk.map(esc).join('. ')}. כדאי לבדוק את הקריאה.` + (msg && !warn ? '<br>' + msg : ''); warn = true; }
     box.hidden = !msg; box.innerHTML = msg; box.className = 'info' + (warn ? ' warn' : '');
   };
   dlg.querySelectorAll('input').forEach(i => i.addEventListener('input', info));
@@ -557,8 +728,10 @@ function openForm(mode, existing) {
       pending[slot] = await compress(f);
       const im = $(`[data-thumb="${slot}"]`); im.src = pending[slot]; im.hidden = false;
       $(`[data-pinfo="${slot}"]`).textContent = 'צולם ✓';
+      readMeter(slot, pending[slot], slot === 'start' ? (prevClosed(now, s.id) || {}).endReading : (showStart ? parseNum(v('fStartR')) : s.startReading));
     } catch (e) { $(`[data-pinfo="${slot}"]`).textContent = 'שגיאה בתמונה'; }
   }));
+  dlg.querySelectorAll('input.big').forEach(i => i.addEventListener('input', () => i.classList.remove('ocr')));
   info();
 
   $('#sf').onsubmit = async ev => {
@@ -594,6 +767,17 @@ function openForm(mode, existing) {
         if (!s.endBy) s.endBy = name;
       }
     }
+    if (showExtra) {
+      const pctRaw = v('fPct').trim(), odoRaw = v('fOdo').trim();
+      const pct = pctRaw === '' ? null : parseNum(pctRaw), odo = odoRaw === '' ? null : parseNum(odoRaw);
+      if (pctRaw !== '' && (pct == null || pct < 0 || pct > 100)) return err('אחוז הסוללה צריך להיות בין 0 ל-100');
+      if (odoRaw !== '' && (odo == null || odo < 0)) return err('הק״מ לא תקין');
+      const prevOdo = sessions().filter(x => x.odo != null && x.id !== s.id && x.startAt < s.startAt).pop();
+      if (odo != null && prevOdo && odo < prevOdo.odo && !confirm(`הק״מ (${fmtNum(odo)}) נמוך מהפעם הקודמת (${fmtNum(prevOdo.odo)}). לשמור בכל זאת?`)) return;
+      s.batteryPct = pct; s.odo = odo;
+    }
+    const chk = readingChecks(s.startReading, s.endReading ?? null, s.startAt, s.id, showStart);
+    if (chk.length && !confirm(`${chk.join('\n')}\n\nלשמור בכל זאת?`)) return;
     s.note = v('fNote').trim();
     for (const slot of Object.keys(pending)) {
       const pid = uid();
@@ -680,11 +864,22 @@ function csv() {
   download(`טעינות-${dayStr(Date.now())}.csv`, rows.map(r => r.map(q).join(',')).join('\r\n'));
 }
 
+function startFlow() { if (!state.meta.name) return askName(() => openForm('start')); openForm('start'); }
+async function endFlow() {
+  // get the latest state first, so the right charge is ended
+  if (state.meta.syncUrl && navigator.onLine) { toast('מעדכן…'); await sync(); }
+  const o = openSession();
+  if (!o) { toast('אין טעינה פתוחה, כנראה שהיא כבר הסתיימה'); render(); return; }
+  openForm('end', o);
+}
+
 document.addEventListener('click', async e => {
   const tab = e.target.closest('.tabs button');
   if (tab) { state.view = tab.dataset.view; render(); window.scrollTo(0, 0); return; }
   const go = e.target.closest('[data-go]');
-  if (go) { e.preventDefault(); state.view = go.dataset.go; render(); return; }
+  if (go) { e.preventDefault(); state.view = go.dataset.go; if (go.dataset.go === 'summary') state.summaryMonth = null; render(); window.scrollTo(0, 0); return; }
+  const bar = e.target.closest('[data-month]');
+  if (bar) { state.summaryMonth = bar.dataset.month; renderSummary(); return; }
   const item = e.target.closest('[data-id]');
   if (item) {
     const s = state.records[item.dataset.id];
@@ -699,14 +894,8 @@ document.addEventListener('click', async e => {
   if (a === 'rename') { e.preventDefault(); askName(); return; }
   if (a === 'conflicts') { showConflicts(); return; }
   if (isMember() && ['wa', 'copy', 'paid', 'addrate', 'savesync', 'share', 'csv'].includes(a)) return;
-  if (a === 'start') { if (!state.meta.name) return askName(() => openForm('start')); openForm('start'); }
-  if (a === 'end') {
-    // get the latest state first, so the right charge is ended
-    if (state.meta.syncUrl && navigator.onLine) { toast('מעדכן…'); await sync(); }
-    const o = openSession();
-    if (!o) { toast('אין טעינה פתוחה, כנראה שהיא כבר הסתיימה'); render(); return; }
-    openForm('end', o);
-  }
+  if (a === 'start') startFlow();
+  if (a === 'end') endFlow();
   if (a === 'new') openForm('new');
   if (a === 'wa') { const p = normPhone(config().neighborPhone); window.open(`https://wa.me/${p}?text=${encodeURIComponent(summaryText(state.summaryMonth))}`, '_blank'); }
   if (a === 'copy') { try { await navigator.clipboard.writeText(summaryText(state.summaryMonth)); toast('הועתק'); } catch (_) { toast('לא הצלחתי להעתיק'); } }
@@ -759,10 +948,15 @@ function handleJoin() {
 }
 load();
 const joined = handleJoin();
+// home-screen shortcuts (long-press on the icon) open the app with ?a=start / ?a=end
+const shortcut = new URLSearchParams(location.search).get('a');
+if (shortcut) history.replaceState(null, '', location.pathname);
 render();
 if (!state.meta.name) askName(() => { if (joined) toast('מחובר לסנכרון ✓'); });
 else if (joined) toast(`שלום ${state.meta.name}, האפליקציה מוכנה ✓`);
-sync();
+else if (shortcut === 'start') { if (openSession()) { toast('יש כבר טעינה פתוחה'); endFlow(); } else startFlow(); }
+else if (shortcut === 'end') endFlow();
+if (shortcut !== 'end') sync();
 setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (state.view === 'home') renderHome(); } }, 60000);
 window.addEventListener('online', () => sync());
 window.addEventListener('offline', updateBadge);
