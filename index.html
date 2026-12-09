@@ -133,7 +133,7 @@ input.ocr{outline:2px solid var(--accent);outline-offset:0}
 
 <script>
 'use strict';
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const $ = s => document.querySelector(s);
 const LS = 'evlog:';
 const DEFAULT_RATE = { id: 'rate-default', type: 'rate', from: '2000-01-01', base: 0.67, feePct: 1.5, vatPct: 18, updatedAt: 1 };
@@ -1004,7 +1004,15 @@ setInterval(() => { if (document.visibilityState === 'visible') { sync(); if (st
 window.addEventListener('online', () => sync());
 window.addEventListener('offline', updateBadge);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  // a new version of the offline support took over: reload once so the new app shows up right away
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadSW && !reloadedForUpdate && !document.querySelector('#dlg').open) { reloadedForUpdate = true; location.reload(); }
+  });
+}
+var reloadedForUpdate = false;
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 </script>
 </body>
